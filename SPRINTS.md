@@ -1,13 +1,5 @@
 # SPRINTS (4 minggu, 4 orang)
 
-Peran:
-- **A** data engineer: Bronze, Silver, Gold, streaming
-- **B** ML
-- **C** backend
-- **D** frontend dan CI/CD
-
-Ritme: Senin perencanaan 15 menit. Jumat demo ke Head of IT, lalu centang `PROGRESS.md`.
-
 ## Stack v1 (minimum)
 
 | Bagian | Dipakai | Ditunda / dibuang |
