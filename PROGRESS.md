@@ -30,6 +30,7 @@ Do not skip layers.
 
 ## Contract
 - [x] Freeze `backend/app/schemas.py` (W1, day 2)
+- [x] Pagination (`PlayerPage`) and prediction provenance (`predicted_at`, `model_version`) added; tagged `contract-v1`
 
 ## Frontend (`dashboard/`)
 - [ ] Copy dashboard-3 into `dashboard/` and make `bun run build` succeed (W1)
