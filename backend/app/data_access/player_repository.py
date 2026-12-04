@@ -1,9 +1,9 @@
 """LAYER 3: DATA ACCESS.
 
-Satu-satunya tempat yang tahu dari mana data berasal.
-Sekarang: data contoh di memori (FAKE).
-Nanti: ganti isi fungsi agar membaca tabel Gold (Delta/Parquet atau PostgreSQL).
-Layer di atasnya tidak perlu berubah selama tanda tangan fungsi tetap sama.
+The only place that knows where the data comes from.
+Currently: fake sample data in memory.
+Future: update the functions to read the Gold table (Delta/Parquet or PostgreSQL).
+The layers above do not need to change if the function signatures remain the same.
 """
 
 from datetime import date
@@ -45,6 +45,11 @@ def read_players(search: str | None = None) -> list[Player]:
 def read_player(player_id: int) -> Player | None:
     return next((p for p in _PLAYERS if p.id == player_id), None)
 
+def read_players_page(
+    search: str | None = None, limit: int = 50, offset: int = 0
+) -> tuple[list[Player], int]:
+    matches = read_players(search)
+    return matches[offset : offset + limit], len(matches)
 
 def read_valuations(player_id: int) -> list[Valuation]:
     return list(_VALUATIONS.get(player_id, []))

@@ -1,4 +1,4 @@
-"""Test LAYER 1 (controller): endpoint HTTP dan kode status."""
+"""Test LAYER 1 (controller): HTTP endpoints and status codes."""
 
 from fastapi.testclient import TestClient
 
@@ -14,12 +14,16 @@ def test_health():
 def test_list_players():
     r = client.get("/players")
     assert r.status_code == 200
-    assert len(r.json()) >= 1
+    body = r.json()
+    assert body["total"] == 3
+    assert len(body["items"]) == 3
+    assert body["limit"] == 50
+    assert body["offset"] == 0
 
 
 def test_search_players():
     r = client.get("/players", params={"search": "pemain b"})
-    assert [p["id"] for p in r.json()] == [2]
+    assert [p["id"] for p in r.json()["items"]] == [2]
 
 
 def test_player_detail_ok():
@@ -62,3 +66,14 @@ def test_stream_predictions_sse():
         assert r.status_code == 200
         assert r.headers["content-type"].startswith("text/event-stream")
         assert r.read().decode().startswith("data: ")
+
+def test_players_pagination_params():
+    r = client.get("/players", params={"limit": 2, "offset": 2})
+    body = r.json()
+    assert body["total"] == 3
+    assert len(body["items"]) == 1
+
+
+def test_players_limit_out_of_range_is_rejected():
+    assert client.get("/players", params={"limit": 0}).status_code == 422
+    assert client.get("/players", params={"limit": 201}).status_code == 422

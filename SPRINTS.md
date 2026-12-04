@@ -1,70 +1,64 @@
-# SPRINTS (4 minggu, 4 orang)
+# SPRINTS (4 weeks)
 
-Peran:
-- **A** data engineer: Bronze, Silver, Gold, streaming
-- **B** ML
-- **C** backend
-- **D** frontend dan CI/CD
+Rhythm: 15-minute Monday planning meeting. Friday demo for the Head of IT, then check off items in `PROGRESS.md`.
 
-Ritme: Senin perencanaan 15 menit. Jumat demo ke Head of IT, lalu centang `PROGRESS.md`.
+## v1 stack (minimum)
 
-## Stack v1 (minimum)
-
-| Bagian | Dipakai | Ditunda / dibuang |
+| Component | Used | Deferred / dropped |
 |---|---|---|
-| Penyimpanan | Parquet + DuckDB | Delta Lake, PostgreSQL, MinIO |
-| Batch | PySpark | Airflow/Prefect (cukup Makefile) |
-| Streaming | Redpanda + Spark Structured Streaming (irisan tipis) | football-data.org (bonus saja) |
+| Storage | Parquet + DuckDB | Delta Lake, PostgreSQL, MinIO |
+| Batch | PySpark | Airflow/Prefect (Makefile is sufficient) |
+| Streaming | Redpanda + Spark Structured Streaming (thin slice) | football-data.org (bonus only) |
 | ML | Ridge (baseline) + LightGBM | XGBoost, SHAP |
-| Versioning model | file model + `metrics.json` | MLflow |
-| Backend | FastAPI (sudah ada) | deploy backend |
+| Model versioning | Model file + `metrics.json` | MLflow |
+| Backend | FastAPI (already available) | backend deployment |
 | Dashboard | dashboard-3 + Recharts | - |
-| Infra | Docker Compose (Redpanda + Spark) | Kubernetes, cloud berbayar |
-| Deploy | Dashboard ke Vercel; pipeline lokal | - |
+| Infrastructure | Docker Compose (Redpanda + Spark) | Kubernetes, paid cloud |
+| Deployment | Dashboard to Vercel; local pipeline | - |
 
-## Minggu 1: Fondasi dan kontrak
+## Week 1: Foundation and contracts
 
-- A: unduh dataset, Bronze, mulai Silver
-- B: EDA, baseline persistence
-- C: kontrak `schemas.py` dibekukan di hari ke-2
-- D: dashboard-3 ke `dashboard/`, sambung ke API data contoh, aktifkan job CI dashboard
-- Semua: tes asap Docker Compose Redpanda + Spark
+- Download the dataset, create Bronze, and begin Silver
+- EDA and baseline persistence
+- Freeze the `schemas.py` contract on day 2
+- Move dashboard-3 into `dashboard/`, connect it to the sample data API, and enable the dashboard CI job
+- Everyone: run a Docker Compose smoke test for Redpanda and Spark
 
-**Selesai kalau:** CI backend dan dashboard hijau; halaman daftar dan detail pemain tampil dari API; Bronze terisi; `bun run build` sukses.
+**Done when:** backend and dashboard CI are green; player list and detail pages are available from the API; Bronze is populated; `bun run build` succeeds.
 
-## Minggu 2: Data asli dan model
+## Week 2: Real data and model
 
-- A: Silver dan Gold (tabel fitur point-in-time, split berdasarkan waktu)
-- B: Ridge lalu LightGBM, metrik ke `metrics.json`
-- C: data access membaca Gold lewat DuckDB
-- D: grafik nilai historis dan halaman metrik
+- Silver and Gold (point-in-time feature table, time-based split)
+- Ridge followed by LightGBM, with metrics in `metrics.json`
+- Data access reads Gold through DuckDB
+- Historical value chart and metrics page
 
-**Selesai kalau:** dashboard menampilkan pemain asli; ada R² dan MAE nyata yang mengalahkan baseline persistence.
+**Done when:** the dashboard shows real players; R² and MAE outperform the persistence baseline.
 
-## Minggu 3: Streaming tipis dan integrasi
+## Week 3: Thin streaming and integration
 
-- A: producer replay → Redpanda → Spark Streaming → tabel fitur terbaru
-- B: model dipasang ke business logic
-- C: `/predict` memakai model asli; SSE membaca tabel prediksi
-- D: panel aliran prediksi dan daftar "undervalued"
+- Replay producer → Redpanda → Spark Streaming → latest feature table
+- Integrate the model into business logic
+- `/predict` uses the real model; SSE reads the prediction table
+- Prediction stream panel and "undervalued" list
 
-**Selesai kalau:** satu event dari producer terlihat mengubah prediksi di dashboard (ujung ke ujung).
+**Done when:** one event from the producer visibly changes the prediction on the dashboard end to end.
 
-## Minggu 4: Rapikan, laporan, demo
+## Week 4: Polish, report, and demo
 
-- Hari 1-3: perbaikan bug, benchmark Spark vs DuckDB (data 1x dan 10x saja), deploy dashboard ke Vercel
-- **Fitur dibekukan hari Kamis**
-- Hari terakhir: laporan dan latihan demo
+- Days 1-3: bug fixes, Spark vs DuckDB benchmark (1x and 10x data only), and dashboard deployment to Vercel
+- **Feature freeze on Thursday**
+- Final day: report and demo rehearsal
 
-Isi laporan wajib: legal/etika data, jujur bahwa ini medium data, streaming adalah replay historis, bias label crowd-sourced.
+Required report sections: data legal/ethical issues, honest medium-data statement, streaming as historical replay, and crowd-sourced label bias.
 
-**Selesai kalau:** demo ujung ke ujung berjalan dua kali berturut-turut tanpa error; laporan selesai.
+**Done when:** the end-to-end demo runs twice consecutively without errors and the report is complete.
 
-## Jaring pengaman
+## Safety nets
 
-1. **Tes asap Spark + Redpanda di minggu 1.** Jika di akhir minggu 1 belum jalan di laptop tim, pakai consumer Python biasa dengan Redpanda untuk streaming, dan laporkan dengan jujur.
-2. **Jika minggu 2 terlambat,** korbankan LightGBM dulu: pakai Ridge saja dan tulis alasannya. Alur ujung ke ujung di minggu 3 lebih penting daripada akurasi.
+1. **Run the Spark + Redpanda smoke test in week 1.** If it is not working on the team laptops by the end of week 1, use a plain Python consumer with Redpanda for streaming and report this honestly.
+2. **If week 2 falls behind,** drop LightGBM first: use Ridge only and document why. The end-to-end flow in week 3 matters more than accuracy.
 
-## Risiko terbesar
+## Biggest risk
 
-Streaming di minggu 3 tidak punya ruang untuk mengulang. Tes asap minggu 1 tidak boleh dilewati.
+Streaming in week 3 has no room for retries. The week 1 smoke test must not be skipped.

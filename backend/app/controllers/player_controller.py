@@ -1,7 +1,7 @@
 """LAYER 1: CONTROLLER.
 
-Menerima request HTTP, memvalidasi, memanggil business logic, mengembalikan JSON.
-Tidak berisi perhitungan dan tidak menyentuh data access langsung.
+Receives HTTP requests, validates them, calls business logic, and returns JSON.
+It contains no calculations and does not access the data-access layer directly.
 """
 
 import asyncio
@@ -11,16 +11,19 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.schemas import Metrics, Player, PlayerDetail, Prediction, PredictRequest
+from app.schemas import Metrics, PlayerDetail, PlayerPage, Prediction, PredictRequest
 from app.services import player_service as service
 
 router = APIRouter()
 
 
-@router.get("/players", response_model=list[Player])
-def get_players(search: str | None = Query(default=None)) -> list[Player]:
-    return service.list_players(search)
-
+@router.get("/players", response_model=PlayerPage)
+def get_players(
+    search: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> PlayerPage:
+    return service.list_players_page(search, limit, offset)
 
 @router.get("/players/{player_id}", response_model=PlayerDetail)
 def get_player(player_id: int) -> PlayerDetail:
@@ -46,7 +49,7 @@ def get_metrics() -> Metrics:
 async def _sse_events(max_events: int | None, interval: float) -> AsyncIterator[str]:
     sent = 0
     while max_events is None or sent < max_events:
-        payload = [p.model_dump() for p in service.latest_predictions(5)]
+        payload = [p.model_dump(mode="json") for p in service.latest_predictions(5)]
         yield f"data: {json.dumps(payload)}\n\n"
         sent += 1
         await asyncio.sleep(interval)

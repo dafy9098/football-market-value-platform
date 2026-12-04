@@ -1,4 +1,4 @@
-"""Test LAYER 2 (business logic): aturan dan perhitungan."""
+"""Test LAYER 2 (business logic): rules and calculations."""
 
 import pytest
 
@@ -37,3 +37,15 @@ def test_predict_difference_is_consistent():
 def test_predict_is_stored_in_latest_predictions():
     service.predict(1)
     assert service.latest_predictions(1)[0].player_id == 1
+
+def test_list_players_page_wraps_result():
+    page = service.list_players_page(limit=2, offset=0)
+    assert page.total == 3
+    assert len(page.items) == 2
+    assert page.limit == 2
+    assert page.offset == 0
+    
+def test_predict_includes_provenance_fields():
+    result = service.predict(1)
+    assert result.model_version == service.MODEL_VERSION
+    assert result.predicted_at.tzinfo is not None

@@ -1,25 +1,25 @@
 # Football Player Market Value Lakehouse
 
-Proyek big data: ETL batch + streaming dan aplikasi prediksi market value pemain.
-Lihat `PROGRESS.md` untuk status dan `SPRINTS.md` untuk rencana 4 minggu.
+Big data project: batch and streaming ETL plus a football player market value prediction application.
+See `PROGRESS.md` for status and `SPRINTS.md` for the four-week plan.
 
-## Arsitektur aplikasi (3 layer)
+## Application architecture (3 layers)
 
 ```
 Frontend (dashboard/, Next.js)
    │ HTTP / SSE
-Controller     backend/app/controllers/   terima request, validasi, kembalikan JSON
+Controller     backend/app/controllers/   receive requests, validate, and return JSON
    │
-Business logic backend/app/services/      aturan dan perhitungan
+Business logic backend/app/services/      rules and calculations
    │
-Data access    backend/app/data_access/   baca/tulis data (sekarang data contoh)
+Data access    backend/app/data_access/   read/write data (currently sample data)
    │
-DB             Parquet (Gold), dibaca lewat DuckDB
+DB             Parquet (Gold), read through DuckDB
 ```
 
-Pipeline Bronze/Silver/Gold dan streaming hanya **mengisi DB**; aplikasi hanya **membaca**.
+The Bronze/Silver/Gold pipeline and streaming only **populate the DB**; the application only **reads** it.
 
-## Menjalankan backend
+## Running the backend
 
 ```bash
 cd backend
@@ -28,9 +28,9 @@ pip install -r requirements-dev.txt
 uvicorn app.main:app --reload
 ```
 
-Buka http://localhost:8000/docs untuk melihat dan mencoba semua endpoint.
+Open http://localhost:8000/docs to view and try all endpoints.
 
-## Test dan lint
+## Tests and lint
 
 ```bash
 cd backend
@@ -38,28 +38,40 @@ ruff check .
 pytest
 ```
 
-Test dibagi per layer: `tests/test_data_access.py`, `tests/test_services.py`,
+Tests are divided by layer: `tests/test_data_access.py`, `tests/test_services.py`,
 `tests/test_controllers.py`.
 
-## Endpoint
+## Endpoints
 
-| Method | Path | Fungsi |
+| Method | Path | Function |
 |---|---|---|
-| GET | `/players?search=` | daftar dan pencarian pemain |
-| GET | `/players/{id}` | profil dan riwayat valuasi |
-| POST | `/predict` | prediksi market value (`{"player_id": 1}`) |
-| GET | `/metrics` | metrik model |
-| GET | `/stream/predictions` | aliran prediksi terbaru (SSE) |
-| GET | `/health` | cek hidup |
+| GET | `/players?search=` | list and search players |
+| GET | `/players/{id}` | player profile and valuation history |
+| POST | `/predict` | market value prediction (`{"player_id": 1}`) |
+| GET | `/metrics` | model metrics |
+| GET | `/stream/predictions` | latest prediction stream (SSE) |
+| GET | `/health` | health check |
 
-## Lisensi
+## Workflow
 
-Kode: MIT (lihat `LICENSE`). Lisensi ini hanya mencakup kode di repo ini, **tidak**
-mencakup data. Data berasal dari dcaribou/transfermarkt-datasets dan konten aslinya milik
-Transfermarkt; jangan mengunggah ulang data mentah ke repo.
+- `main` is always demo-ready. Nobody commits directly to it.
+- Work on short-lived branches, one per task: `feat/<topic>` or `fix/<topic>`
+  (for example `feat/duckdb-data-access`). Merge within a day or two.
+- Open a pull request into `main`. CI (ruff + pytest) must be green and at
+  least one teammate must review it.
+- `backend/app/schemas.py` is the API contract and is frozen. Changes need
+  approval from the code owner (see `.github/CODEOWNERS`). Adding an optional
+  field is usually safe. Renaming or removing a field, or changing a type,
+  is a breaking change and the whole team must be told first.
 
-## Catatan
+## License
 
-- Prediksi dan data saat ini adalah placeholder agar dashboard bisa dibangun lebih dulu.
-- Data sumber: dcaribou/transfermarkt-datasets (CC0). Jangan scraping Transfermarkt.
-  Cantumkan atribusi dan sifat non-komersial/akademik di laporan.
+Code: MIT (see `LICENSE`). This license covers only the code in this repository and **does not**
+cover the data. The data comes from dcaribou/transfermarkt-datasets, and the original content belongs to
+Transfermarkt; do not upload the raw data back to the repository.
+
+## Notes
+
+- Predictions and data are currently placeholders so the dashboard can be built first.
+- Source data: dcaribou/transfermarkt-datasets (CC0). Do not scrape Transfermarkt.
+  Include attribution and its non-commercial/academic nature in the report.

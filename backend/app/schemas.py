@@ -1,10 +1,10 @@
-"""Kontrak data (bentuk JSON) yang dipakai semua layer.
+"""Data contract (JSON shapes) used by every layer.
 
-Frontend, controller, service, dan repository sepakat pada model ini.
-Mengubah file ini = mengubah kontrak, jadi kabari seluruh tim.
+The frontend, controller, service, and repository agree on these models.
+Changing this file changes the contract, so notify the whole team.
 """
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -18,7 +18,12 @@ class Player(BaseModel):
     age: int
     latest_market_value_eur: int
 
-
+class PlayerPage(BaseModel):
+    items: list[Player]
+    total: int = Field(description="number of players matching the search, across all pages")
+    limit: int
+    offset: int
+    
 class Valuation(BaseModel):
     date: date
     market_value_eur: int
@@ -39,6 +44,8 @@ class Prediction(BaseModel):
     last_known_value_eur: int
     difference_eur: int = Field(description="prediksi dikurangi nilai terakhir")
     is_undervalued: bool
+    predicted_at: datetime
+    model_version: str
 
 
 class Metrics(BaseModel):
