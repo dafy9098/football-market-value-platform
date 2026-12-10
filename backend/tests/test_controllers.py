@@ -55,7 +55,10 @@ def test_predict_validation_error():
 def test_metrics():
     r = client.get("/metrics")
     assert r.status_code == 200
-    assert "r2" in r.json()
+    body = r.json()
+    assert body["r2"] == 0.8
+    assert body["persistence_baseline"]["mae_log"] == 0.2
+    assert body["beats_persistence"] is True
 
 
 def test_stream_predictions_sse():
@@ -77,3 +80,17 @@ def test_players_pagination_params():
 def test_players_limit_out_of_range_is_rejected():
     assert client.get("/players", params={"limit": 0}).status_code == 422
     assert client.get("/players", params={"limit": 201}).status_code == 422
+
+
+def test_missing_gold_data_returns_service_unavailable(monkeypatch, tmp_path):
+    monkeypatch.setenv("FOOTBALL_GOLD_DIR", str(tmp_path / "missing-gold"))
+    response = client.get("/players")
+    assert response.status_code == 503
+    assert "Gold player table not found" in response.json()["detail"]
+
+
+def test_missing_model_returns_service_unavailable(monkeypatch, tmp_path):
+    monkeypatch.setenv("FOOTBALL_MODEL_PATH", str(tmp_path / "missing-model.joblib"))
+    response = client.post("/predict", json={"player_id": 1})
+    assert response.status_code == 503
+    assert "Trained model not found" in response.json()["detail"]

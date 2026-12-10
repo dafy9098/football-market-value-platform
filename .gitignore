@@ -3,7 +3,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .venv/
+# Raw Kaggle CSVs and locally generated Parquet/model artifacts are not committed.
 data/
 node_modules/
 .next/
+*.tsbuildinfo
 .env
