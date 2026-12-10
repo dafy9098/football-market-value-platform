@@ -1,110 +1,154 @@
 # Football Player Market Value Lakehouse
 
-Big data project: batch and streaming ETL plus a football player market value prediction application.
-See `PROGRESS.md` for status and `SPRINTS.md` for the four-week plan.
+A football market-value prediction project built around a local Bronze/Silver/Gold
+data pipeline, a DuckDB-backed FastAPI service, and a Next.js dashboard.
 
-## Application architecture (3 layers)
+Project status and outstanding work are tracked in [PROGRESS.md](./PROGRESS.md).
+The four-week delivery plan is in [SPRINTS.md](./SPRINTS.md).
 
+## Architecture
+
+```text
+Kaggle CSVs
+   |
+   v
+Bronze -> Silver -> Gold Parquet tables
+                         |
+                         v
+Dashboard -> FastAPI -> DuckDB
+             HTTP / SSE
 ```
-Frontend (dashboard/, Next.js)
-   │ HTTP / SSE
-Controller     backend/app/controllers/   receive requests, validate, and return JSON
-   │
-Business logic backend/app/services/      rules and calculations
-   │
-Data access    backend/app/data_access/   read/write data from Gold Parquet
-   │
-DB             Parquet (Gold), read through DuckDB
+
+The batch pipeline prepares Parquet tables and a prediction model. The API reads
+the Gold tables and model artifacts; it does not write to the lakehouse. Streaming
+with Redpanda and Spark Structured Streaming is planned work, not part of the
+current local MVP.
+
+## Prerequisites
+
+- Python 3.11 or newer
+- Bun and Node.js 22 for the dashboard
+
+## Setup and run (Windows PowerShell)
+
+Run these commands from the repository root. The first command creates a virtual
+environment; activate it again in each new terminal before running Python commands.
+
+```powershell
+python -m venv backend\.venv
+.\backend\.venv\Scripts\Activate.ps1
+python -m pip install -r backend\requirements-dev.txt
 ```
 
-The Bronze/Silver/Gold pipeline and streaming only **populate the DB**; the application only **reads** it.
+### Download data and build model artifacts
 
-## Running the backend
+The downloader fetches only `players.csv` and `player_valuations.csv` from Kaggle
+dataset version 679. It does not download the full archive.
 
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
+```powershell
+python data_pipeline\download_kaggle.py
+python data_pipeline\build_gold.py --input-dir data\raw --output-dir data
+python data_pipeline\train_model.py --gold-dir data\gold --model-dir data\models
+```
+
+This creates Bronze, Silver, and Gold Parquet files, a HistGradientBoosting model,
+and `metrics.json` under `data\`. The entire `data\` directory is ignored by Git;
+do not force-add the source CSVs or generated artifacts.
+
+The current chronological holdout for dataset version 679 reports log-MAE 0.2357
+versus 0.2373 for persistence, and R² 0.9478 versus 0.9335. The generated
+`metrics.json` contains the holdout date, per-season errors, and baseline comparison.
+
+### Start the API
+
+In a terminal with the virtual environment activated:
+
+```powershell
+Set-Location backend
 uvicorn app.main:app --reload
 ```
 
-Open http://localhost:8000/docs to view and try all endpoints.
+The API listens at `http://localhost:8000`; its interactive documentation is at
+`http://localhost:8000/docs`.
 
-## Building real-data artifacts
+### Start the dashboard
 
-Download the two required CSVs from the pinned Kaggle dataset version, then build
-the local artifacts (all `data/` contents are ignored by Git):
+In a second terminal:
 
-```bash
-python data_pipeline/download_kaggle.py
-python data_pipeline/build_gold.py --input-dir data/raw --output-dir data
-python data_pipeline/train_model.py --gold-dir data/gold --model-dir data/models
-```
-
-The downloader fetches only `players.csv` and `player_valuations.csv` from
-[Football Data from Transfermarkt](https://www.kaggle.com/datasets/davidcariboo/player-scores),
-version 679 (CC0: Public Domain); the archive and raw data are not added to Git.
-
-The pipeline writes Bronze, Silver, and Gold Parquet tables plus a
-HistGradientBoosting model and `metrics.json`. The API reads `data/gold/` and
-`data/models/` by default. Override
-these locations with `FOOTBALL_GOLD_DIR`, `FOOTBALL_MODEL_PATH`, and
-`FOOTBALL_METRICS_PATH` when needed. Missing artifacts return HTTP 503 rather than
-serving fabricated sample data.
-
-## Running the dashboard
-
-```bash
-cd dashboard
+```powershell
+Set-Location dashboard
 bun install --frozen-lockfile
 bun run dev
 ```
 
-The dashboard defaults to `http://localhost:8000`; set
-`NEXT_PUBLIC_API_URL` before building if the API is hosted elsewhere.
+Open `http://localhost:3000`. The dashboard uses the API at
+`http://localhost:8000` by default. To use another API URL, set
+`NEXT_PUBLIC_API_URL` before starting or building the dashboard.
 
-## Tests and lint
+### Artifact locations
 
-```bash
-cd backend
-ruff check . ../data_pipeline
+The API defaults to `data\gold\` and `data\models\`. Override these paths with:
+
+- `FOOTBALL_GOLD_DIR`: directory containing `players.parquet` and `valuations.parquet`
+- `FOOTBALL_MODEL_PATH`: trained HistGradientBoosting model file
+- `FOOTBALL_METRICS_PATH`: model evaluation JSON file
+
+If a required artifact is missing, the API responds with HTTP 503 rather than
+returning fabricated sample data.
+
+## Tests and checks
+
+Backend tests and lint:
+
+```powershell
+Set-Location backend
+ruff check . ..\data_pipeline
 pytest
 ```
 
-Tests are divided by layer: `tests/test_data_access.py`, `tests/test_services.py`,
-`tests/test_controllers.py`, and `tests/test_pipeline.py`.
+Dashboard checks:
 
-## Endpoints
+```powershell
+Set-Location dashboard
+bun install --frozen-lockfile
+bun run lint
+bun run typecheck
+bun run build
+```
 
-| Method | Path | Function |
+The backend tests cover data access, business logic, API controllers, and a
+small CSV-to-model pipeline integration test. GitHub Actions runs backend and
+dashboard checks on pull requests.
+
+## API endpoints
+
+| Method | Path | Purpose |
 |---|---|---|
-| GET | `/players?search=` | list and search players |
-| GET | `/players/{id}` | player profile and valuation history |
-| POST | `/predict` | market value prediction (`{"player_id": 1}`) |
-| GET | `/metrics` | model metrics |
-| GET | `/stream/predictions` | latest prediction stream (SSE) |
-| GET | `/health` | health check |
+| `GET` | `/health` | Health check |
+| `GET` | `/players?search=&limit=&offset=` | Search and paginate players |
+| `GET` | `/players/{id}` | Player profile and valuation history |
+| `POST` | `/predict` | Predict a player's next market value |
+| `GET` | `/metrics` | Model and persistence-baseline metrics |
+| `GET` | `/stream/predictions` | Server-sent events for recent API predictions |
 
-## Workflow
+The SSE endpoint is an application-level slice; the Redpanda/Spark streaming
+pipeline is still planned.
 
-- `main` is always demo-ready. Nobody commits directly to it.
-- Work on short-lived branches, one per task: `feat/<topic>` or `fix/<topic>`
-  (for example `feat/duckdb-data-access`). Merge within a day or two.
-- Open a pull request into `main`. CI (ruff + pytest) must be green and at
-  least one teammate must review it.
-- `backend/app/schemas.py` is the API contract and is frozen. Changes need
-  approval from the code owner (see `.github/CODEOWNERS`). Adding an optional
-  field is usually safe. Renaming or removing a field, or changing a type,
-  is a breaking change and the whole team must be told first.
+## Development workflow
 
-## License
+- Keep `main` demo-ready; use short-lived `feat/<topic>` or `fix/<topic>` branches.
+- Open a pull request into `main`; wait for CI and a teammate review before merging.
+- `backend/app/schemas.py` is the shared API contract. Get code-owner approval
+  before making breaking changes; adding optional fields is generally safer.
 
-Code: MIT (see `LICENSE`). This license covers only the code in this repository and **does not**
-cover the data. The data comes from dcaribou/transfermarkt-datasets, and the original content belongs to
-Transfermarkt; do not upload the raw data back to the repository.
+## Data source and licensing
 
-## Notes
+The source is Kaggle's [Football Data from Transfermarkt](https://www.kaggle.com/datasets/davidcariboo/player-scores),
+version 679, listed as CC0: Public Domain. Its upstream project is
+[dcaribou/transfermarkt-datasets](https://github.com/dcaribou/transfermarkt-datasets).
+The dataset contains material collected from Transfermarkt; do not scrape the
+site or commit the raw dataset to this repository. Cite the dataset and discuss
+data provenance and legal/ethical considerations in the project report.
 
-- The raw dataset and generated artifacts are not stored in this repository. Build them locally before using player, prediction, and metrics endpoints.
-- Source data: Kaggle's `davidcariboo/player-scores` dataset (CC0). Do not scrape Transfermarkt.
-  Include attribution and its non-commercial/academic nature in the report.
+The code in this repository is licensed under MIT; see [LICENSE](./LICENSE).
+The code license does not apply to the dataset.
