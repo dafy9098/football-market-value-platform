@@ -48,8 +48,15 @@ class Prediction(BaseModel):
     model_version: str
 
 
+class MetricBaseline(BaseModel):
+    mae_log: float
+    r2: float
+
+
 class Metrics(BaseModel):
     model_name: str
     mae_log: float
     r2: float
     error_by_season: dict[str, float]
+    persistence_baseline: MetricBaseline | None = None
+    beats_persistence: bool | None = None

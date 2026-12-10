@@ -9,10 +9,10 @@ Rhythm: 15-minute Monday planning meeting. Friday demo for the Head of IT, then 
 | Storage | Parquet + DuckDB | Delta Lake, PostgreSQL, MinIO |
 | Batch | PySpark | Airflow/Prefect (Makefile is sufficient) |
 | Streaming | Redpanda + Spark Structured Streaming (thin slice) | football-data.org (bonus only) |
-| ML | Ridge (baseline) + LightGBM | XGBoost, SHAP |
+| ML | Persistence baseline + HistGradientBoosting | LightGBM, XGBoost, SHAP |
 | Model versioning | Model file + `metrics.json` | MLflow |
 | Backend | FastAPI (already available) | backend deployment |
-| Dashboard | dashboard-3 + Recharts | - |
+| Dashboard | Next.js dashboard + value history chart | Recharts |
 | Infrastructure | Docker Compose (Redpanda + Spark) | Kubernetes, paid cloud |
 | Deployment | Dashboard to Vercel; local pipeline | - |
 
@@ -21,7 +21,7 @@ Rhythm: 15-minute Monday planning meeting. Friday demo for the Head of IT, then 
 - Download the dataset, create Bronze, and begin Silver
 - EDA and baseline persistence
 - Freeze the `schemas.py` contract on day 2
-- Move dashboard-3 into `dashboard/`, connect it to the sample data API, and enable the dashboard CI job
+- Add `dashboard/`, connect player and model views to the API, and enable dashboard CI
 - Everyone: run a Docker Compose smoke test for Redpanda and Spark
 
 **Done when:** backend and dashboard CI are green; player list and detail pages are available from the API; Bronze is populated; `bun run build` succeeds.
@@ -29,7 +29,7 @@ Rhythm: 15-minute Monday planning meeting. Friday demo for the Head of IT, then 
 ## Week 2: Real data and model
 
 - Silver and Gold (point-in-time feature table, time-based split)
-- Ridge followed by LightGBM, with metrics in `metrics.json`
+- HistGradientBoosting model and persistence comparison in `metrics.json`
 - Data access reads Gold through DuckDB
 - Historical value chart and metrics page
 
@@ -57,7 +57,7 @@ Required report sections: data legal/ethical issues, honest medium-data statemen
 ## Safety nets
 
 1. **Run the Spark + Redpanda smoke test in week 1.** If it is not working on the team laptops by the end of week 1, use a plain Python consumer with Redpanda for streaming and report this honestly.
-2. **If week 2 falls behind,** drop LightGBM first: use Ridge only and document why. The end-to-end flow in week 3 matters more than accuracy.
+2. **If week 2 falls behind,** defer LightGBM and preserve the persistence comparison. Do not claim a model improvement unless both MAE and R² beat the baseline.
 
 ## Biggest risk
 

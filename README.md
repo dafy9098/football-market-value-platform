@@ -12,7 +12,7 @@ Controller     backend/app/controllers/   receive requests, validate, and return
    │
 Business logic backend/app/services/      rules and calculations
    │
-Data access    backend/app/data_access/   read/write data (currently sample data)
+Data access    backend/app/data_access/   read/write data from Gold Parquet
    │
 DB             Parquet (Gold), read through DuckDB
 ```
@@ -30,16 +30,49 @@ uvicorn app.main:app --reload
 
 Open http://localhost:8000/docs to view and try all endpoints.
 
+## Building real-data artifacts
+
+Download the two required CSVs from the pinned Kaggle dataset version, then build
+the local artifacts (all `data/` contents are ignored by Git):
+
+```bash
+python data_pipeline/download_kaggle.py
+python data_pipeline/build_gold.py --input-dir data/raw --output-dir data
+python data_pipeline/train_model.py --gold-dir data/gold --model-dir data/models
+```
+
+The downloader fetches only `players.csv` and `player_valuations.csv` from
+[Football Data from Transfermarkt](https://www.kaggle.com/datasets/davidcariboo/player-scores),
+version 679 (CC0: Public Domain); the archive and raw data are not added to Git.
+
+The pipeline writes Bronze, Silver, and Gold Parquet tables plus a
+HistGradientBoosting model and `metrics.json`. The API reads `data/gold/` and
+`data/models/` by default. Override
+these locations with `FOOTBALL_GOLD_DIR`, `FOOTBALL_MODEL_PATH`, and
+`FOOTBALL_METRICS_PATH` when needed. Missing artifacts return HTTP 503 rather than
+serving fabricated sample data.
+
+## Running the dashboard
+
+```bash
+cd dashboard
+bun install --frozen-lockfile
+bun run dev
+```
+
+The dashboard defaults to `http://localhost:8000`; set
+`NEXT_PUBLIC_API_URL` before building if the API is hosted elsewhere.
+
 ## Tests and lint
 
 ```bash
 cd backend
-ruff check .
+ruff check . ../data_pipeline
 pytest
 ```
 
 Tests are divided by layer: `tests/test_data_access.py`, `tests/test_services.py`,
-`tests/test_controllers.py`.
+`tests/test_controllers.py`, and `tests/test_pipeline.py`.
 
 ## Endpoints
 
@@ -72,6 +105,6 @@ Transfermarkt; do not upload the raw data back to the repository.
 
 ## Notes
 
-- Predictions and data are currently placeholders so the dashboard can be built first.
-- Source data: dcaribou/transfermarkt-datasets (CC0). Do not scrape Transfermarkt.
+- The raw dataset and generated artifacts are not stored in this repository. Build them locally before using player, prediction, and metrics endpoints.
+- Source data: Kaggle's `davidcariboo/player-scores` dataset (CC0). Do not scrape Transfermarkt.
   Include attribution and its non-commercial/academic nature in the report.

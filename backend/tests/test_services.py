@@ -16,17 +16,10 @@ def test_get_player_detail_unknown_raises():
         service.get_player_detail(9999)
 
 
-def test_predict_rising_player_is_undervalued():
-    # Pemain 1 naik 12 jt -> 20 jt, jadi prediksi di atas nilai terakhir.
+def test_predict_uses_loaded_model_and_undervalued_rule():
     result = service.predict(1)
-    assert result.predicted_value_eur > result.last_known_value_eur
+    assert result.predicted_value_eur == 30_000_000
     assert result.is_undervalued is True
-
-
-def test_predict_falling_player_is_not_undervalued():
-    result = service.predict(3)
-    assert result.predicted_value_eur < result.last_known_value_eur
-    assert result.is_undervalued is False
 
 
 def test_predict_difference_is_consistent():
@@ -47,5 +40,5 @@ def test_list_players_page_wraps_result():
     
 def test_predict_includes_provenance_fields():
     result = service.predict(1)
-    assert result.model_version == service.MODEL_VERSION
+    assert result.model_version == "hist-gradient-boosting"
     assert result.predicted_at.tzinfo is not None

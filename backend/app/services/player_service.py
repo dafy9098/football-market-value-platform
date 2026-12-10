@@ -3,14 +3,28 @@
 Rules and calculations belong here. It only calls the data-access layer.
 It must not know about HTTP; that is the controller's responsibility.
 """
+import math
+import os
 from datetime import UTC, datetime
+from pathlib import Path
+
+import joblib
 
 from app.data_access import player_repository as repo
 from app.schemas import Metrics, Player, PlayerDetail, PlayerPage, Prediction
 
 # Pemain dianggap "undervalued" bila prediksi >= 15% di atas nilai terakhir.
 UNDERVALUED_THRESHOLD = 0.15
-MODEL_VERSION = "baseline-v0"
+_DEFAULT_MODEL_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "data"
+    / "models"
+    / "hist_gradient_boosting.joblib"
+)
+
+
+class ModelUnavailableError(RuntimeError):
+    """Raised when a trained model artifact is not available."""
 
 class PlayerNotFoundError(Exception):
     pass
@@ -33,15 +47,32 @@ def get_player_detail(player_id: int) -> PlayerDetail:
 
 
 def _predict_value(player: Player) -> int:
-    """Placeholder model: carry the latest valuation trend forward one step.
-
-    Replace this with an MLflow model call when the model is ready.
-    """
+    model_path = Path(os.environ.get("FOOTBALL_MODEL_PATH", _DEFAULT_MODEL_PATH))
+    if not model_path.is_file():
+        raise ModelUnavailableError(
+            f"Trained model not found at {model_path}; run data_pipeline/train_model.py first"
+        )
     history = repo.read_valuations(player.id)
-    if len(history) < 2:
-        return player.latest_market_value_eur
-    last, previous = history[-1].market_value_eur, history[-2].market_value_eur
-    return max(0, last + (last - previous) // 2)
+    latest_value = player.latest_market_value_eur
+    previous_value = history[-2].market_value_eur if len(history) > 1 else latest_value
+    days_since_previous = (
+        (history[-1].date - history[-2].date).days if len(history) > 1 else 0
+    )
+    log_value = math.log1p(latest_value)
+    log_change = log_value - math.log1p(previous_value)
+    features = [
+        [
+            player.age,
+            log_value,
+            log_change,
+            math.log1p(max(days_since_previous, 0)),
+            player.age * log_change,
+            log_value * log_change,
+        ]
+    ]
+    model = joblib.load(model_path)
+    predicted_log_change = model.predict(features)[0]
+    return max(0, round(math.expm1(log_value + float(predicted_log_change))))
 
 
 def predict(player_id: int) -> Prediction:
@@ -58,7 +89,7 @@ def predict(player_id: int) -> Prediction:
         difference_eur=predicted - last,
         is_undervalued=predicted >= last * (1 + UNDERVALUED_THRESHOLD),
         predicted_at=datetime.now(UTC),
-        model_version=MODEL_VERSION,
+        model_version=repo.read_metrics().model_name,
     )
     repo.write_prediction(result)
     return result

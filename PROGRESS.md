@@ -7,6 +7,13 @@ The actual status can always be checked at:
 - API: open `http://localhost:8000/docs` (endpoint list, try it directly)
 - Tests: **Actions** tab on GitHub (green = safe, red = broken)
 
+## Sprint status (2026-12-11)
+
+**Week 2 is current.** Any unchecked Week 1 item is carryover, not a future Week 1 task.
+
+- Week 1 carryovers: Redpanda/Spark smoke test and branch protection; dashboard CI needs its first successful run.
+- Week 2 focus: validate Gold/DuckDB and the HistGradientBoosting comparison, finish dashboard integration, and get CI green.
+
 Layer rules: Frontend → Controller → Business logic → Data access → DB.
 Do not skip layers.
 
@@ -20,12 +27,11 @@ Do not skip layers.
 ## Layer 2: Business logic (`backend/app/services/`)
 - [x] Player list and details
 - [x] "Undervalued" rule (15% threshold)
-- [ ] Replace placeholder predictions with LightGBM/Ridge models (W3)
+- [ ] Load HistGradientBoosting predictions from the trained model artifact (W2; real-data API smoke test passes locally, CI pending)
 - [ ] Add rolling-form features from streaming events (W3)
 
 ## Layer 3: Data access (`backend/app/data_access/`)
-- [x] Read/write functions using sample data (FAKE)
-- [ ] Read the Gold table (Parquet) through DuckDB (W2)
+- [ ] Read Gold Parquet tables through DuckDB (W2; real Kaggle data verified locally, CI pending)
 - [ ] Write and read the `predictions` table (W3)
 
 ## Contract
@@ -33,26 +39,21 @@ Do not skip layers.
 - [x] Pagination (`PlayerPage`) and prediction provenance (`predicted_at`, `model_version`) added; tagged `contract-v1`
 
 ## Frontend (`dashboard/`)
-- [ ] Copy dashboard-3 into `dashboard/` and make `bun run build` succeed (W1)
-- [ ] Player list and detail pages using the API (W1)
-- [ ] Historical value chart (W2)
-- [ ] Model metrics page (W2)
+- [ ] Player list, detail, history chart, and metrics page using the API (W1-W2; local build passes, CI pending)
 - [ ] Prediction stream panel (SSE) and "undervalued" list (W3)
 
 ## Data pipeline (outside the application stack, data population only)
 - [ ] Docker Compose Redpanda + Spark smoke test (W1)
-- [ ] Bronze: Kaggle CSV → Parquet (W1)
-- [ ] Silver (W1-W2)
-- [ ] Gold: point-in-time feature table (W2)
-- [ ] Persistence baseline and Ridge (W1-W2)
-- [ ] LightGBM + `metrics.json` (W2)
+- [x] Download Kaggle v679 CSVs and build Bronze/Silver/Gold locally (data ignored by Git) (W1-W2)
+- [ ] HistGradientBoosting vs persistence acceptance (local holdout passes: MAE 0.2357 vs 0.2373; R² 0.9478 vs 0.9335; CI pending) (W1-W2)
+- [ ] LightGBM (deferred; HistGradientBoosting writes `metrics.json`) (W2)
 - [ ] Replay producer → Redpanda (W3)
 - [ ] Spark Structured Streaming → latest feature table (W3)
 - [ ] Spark vs DuckDB benchmark, 1x and 10x data (W4)
 
 ## CI/CD
 - [x] Backend CI (ruff + pytest)
-- [ ] Dashboard CI (enable the commented block in `ci.yml`) (W1)
+- [ ] Dashboard CI (enabled; needs successful run) (W1)
 - [ ] Branch protection (PR must be green) (W1)
 - [ ] Deploy the dashboard to Vercel (W4)
 
@@ -63,7 +64,9 @@ Do not skip layers.
 - [ ] End-to-end demo rehearsal (2 consecutive runs without errors)
 
 ## Notes
-- The data is still sample data. The dashboard can be built against this API contract
-  without waiting for the pipeline.
+- Source CSVs and generated model/data artifacts are ignored by Git and must not be committed.
+- Kaggle v679 data and the trained model run locally; the backend serves 41,495 players.
+- Accuracy results above use a chronological holdout; remote CI has not yet run on these changes.
+- The dashboard can be built against the frozen API contract before local data is generated.
 - Changing `backend/app/schemas.py` changes the contract. Notify the team.
 - Features are frozen on Thursday of week 4.
