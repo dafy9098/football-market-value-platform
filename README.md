@@ -1,4 +1,4 @@
-# Football Player Market Value Lakehouse
+# Football Player Market Value Platform
 
 A football market-value prediction project built around a local Bronze/Silver/Gold
 data pipeline, a DuckDB-backed FastAPI service, and a Next.js dashboard.
