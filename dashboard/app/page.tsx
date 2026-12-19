@@ -1,364 +1,273 @@
-"use client";
+"use client"
 
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link"
+import { useEffect, useState } from "react"
+import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react"
+import { ChangeValue } from "@/components/change-value"
+import { FlagBadge } from "@/components/flag-badge"
+import { PlayerAvatar } from "@/components/player-avatar"
+import { StatCard } from "@/components/stat-card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/section"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import {
+  type Metrics,
+  type PlayerPage,
+  euro,
+  leagueName,
+  request,
+} from "@/lib/api"
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const PAGE_SIZE = 25
 
-const leagueLabels: Record<string, string> = {
-  BE1: "Belgian Pro League",
-  DK1: "Danish Superliga",
-  ES1: "La Liga",
-  FR1: "Ligue 1",
-  GB1: "Premier League",
-  GR1: "Greek Super League",
-  IT1: "Serie A",
-  L1: "Bundesliga",
-  NL1: "Eredivisie",
-  RU1: "Russian Premier League",
-  SC1: "Scottish Premiership",
-  TR1: "Turkish Süper Lig",
-  UKR1: "Ukrainian Premier League",
-};
-
-type Player = {
-  id: number;
-  name: string;
-  position: string;
-  club: string;
-  league: string;
-  age: number;
-  latest_market_value_eur: number;
-};
-
-type Valuation = {
-  date: string;
-  market_value_eur: number;
-};
-
-type PlayerDetail = Player & { valuations: Valuation[] };
-
-type Metrics = {
-  model_name: string;
-  mae_log: number;
-  r2: number;
-  error_by_season: Record<string, number>;
-  persistence_baseline?: {
-    mae_log: number;
-    r2: number;
-  } | null;
-  beats_persistence?: boolean | null;
-};
-
-type Prediction = {
-  player_id: number;
-  predicted_value_eur: number;
-  difference_eur: number;
-  is_undervalued: boolean;
-};
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, init);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(body?.detail ?? `API request failed (${response.status})`);
-  }
-  return response.json() as Promise<T>;
-}
-
-function euro(value: number): string {
-  return new Intl.NumberFormat("en", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
-
-function dateLabel(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${value}T00:00:00Z`));
-}
-
-function ValueChart({ valuations }: { valuations: Valuation[] }) {
-  const chartPoints = useMemo(() => {
-    if (!valuations.length) return [];
-    const values = valuations.map((item) => item.market_value_eur);
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const spread = max - min || 1;
-    return values.map((value, index) => ({
-      x: valuations.length === 1 ? 300 : (index / (valuations.length - 1)) * 600,
-      y: 90 - ((value - min) / spread) * 80,
-    }));
-  }, [valuations]);
-
-  if (!valuations.length) {
-    return <p className="empty">No valuation history is available.</p>;
-  }
-
-  return (
-    <div>
-      <svg className="chart" viewBox="0 0 600 100" role="img" aria-label="Market value history">
-        <polyline
-          points={chartPoints.map((point) => `${point.x},${point.y}`).join(" ")}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-        />
-        {chartPoints.map((point, index) => (
-          <circle
-            key={`${valuations[index].date}-${index}`}
-            cx={point.x}
-            cy={point.y}
-            r="1.8"
-            fill="currentColor"
-          >
-            <title>
-              {dateLabel(valuations[index].date)}: {euro(valuations[index].market_value_eur)}
-            </title>
-          </circle>
-        ))}
-      </svg>
-      <div className="chart-labels">
-        <span>{dateLabel(valuations[0].date)}</span>
-        <span>{dateLabel(valuations[valuations.length - 1].date)}</span>
-      </div>
-      <div className="history-table" aria-label="Valuation history by date">
-        <div className="history-table-head"><span>Date</span><span>Market value</span></div>
-        <div className="history-list">
-          {valuations.map((valuation, index) => (
-            <div className="history-row" key={`${valuation.date}-${index}`}>
-              <time dateTime={valuation.date}>{dateLabel(valuation.date)}</time>
-              <strong>{euro(valuation.market_value_eur)}</strong>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function Home() {
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [detail, setDetail] = useState<PlayerDetail | null>(null);
-  const [metrics, setMetrics] = useState<Metrics | null>(null);
-  const [prediction, setPrediction] = useState<Prediction | null>(null);
-  const [search, setSearch] = useState("");
-  const [selectedLeague, setSelectedLeague] = useState("all");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+export default function PlayersPage() {
+  const [search, setSearch] = useState("")
+  const [query, setQuery] = useState("")
+  const [offset, setOffset] = useState(0)
+  const [page, setPage] = useState<PlayerPage | null>(null)
+  const [metrics, setMetrics] = useState<Metrics | null>(null)
+  const [totalAll, setTotalAll] = useState<number | null>(null)
+  const [error, setError] = useState("")
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      request<{ items: Player[] }>("/players?limit=100"),
-      request<Metrics>("/metrics"),
-    ])
-      .then(([page, modelMetrics]) => {
-        if (!active) return;
-        setPlayers(page.items);
-        setSelectedId(page.items[0]?.id ?? null);
-        setMetrics(modelMetrics);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load dashboard data.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    const timer = setTimeout(() => {
+      setQuery(search.trim())
+      setOffset(0)
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [search])
 
   useEffect(() => {
-    if (selectedId === null) return;
-    let active = true;
-    request<PlayerDetail>(`/players/${selectedId}`)
-      .then((player) => {
-        if (active) setDetail(player);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Could not load player details.");
-      });
-    request<Prediction>("/predict", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ player_id: selectedId }),
+    request<Metrics>("/metrics")
+      .then(setMetrics)
+      .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const params = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      offset: String(offset),
     })
+    if (query) params.set("search", query)
+    request<PlayerPage>(`/players?${params}`)
       .then((result) => {
-        if (active) setPrediction(result);
+        if (!active) return
+        setError("")
+        setPage(result)
+        if (!query) setTotalAll(result.total)
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Prediction request failed.");
-      });
+        if (active)
+          setError(
+            cause instanceof Error ? cause.message : "Could not load players."
+          )
+      })
     return () => {
-      active = false;
-    };
-  }, [selectedId]);
+      active = false
+    }
+  }, [query, offset])
 
-  const leagueOptions = useMemo(
-    () => [...new Set(players.map((player) => player.league))].sort(),
-    [players],
-  );
-  const visiblePlayers = players.filter((player) =>
-    `${player.name} ${player.club}`.toLowerCase().includes(search.toLowerCase())
-    && (selectedLeague === "all" || player.league === selectedLeague),
-  );
+  const total = page?.total ?? 0
+  const from = total === 0 ? 0 : offset + 1
+  const to = Math.min(offset + PAGE_SIZE, total)
 
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div>
-          <p className="eyebrow">MARKET INTELLIGENCE</p>
-          <h1>Player value tracker</h1>
-        </div>
-      </header>
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 divide-x border-y lg:grid-cols-4">
+        <StatCard
+          label="Players in dataset"
+          value={totalAll === null ? "…" : totalAll.toLocaleString("en")}
+          note="with at least one valuation"
+        />
+        <StatCard
+          label="Model"
+          value={metrics?.model_name ?? "…"}
+          note="trained on valuation history"
+        />
+        <StatCard
+          label="MAE (log scale)"
+          value={metrics ? metrics.mae_log.toFixed(3) : "…"}
+          note={
+            metrics?.persistence_baseline
+              ? `no-change baseline: ${metrics.persistence_baseline.mae_log.toFixed(3)}`
+              : "lower is better"
+          }
+        />
+        <StatCard
+          label="R²"
+          value={metrics ? metrics.r2.toFixed(3) : "…"}
+          note={
+            metrics?.persistence_baseline
+              ? `no-change baseline: ${metrics.persistence_baseline.r2.toFixed(3)}`
+              : "higher is better"
+          }
+        />
+      </div>
 
-      {error && <div className="alert" role="alert">{error}</div>}
-      {loading ? (
-        <p className="empty">Loading live data...</p>
-      ) : (
-        <div className="layout">
-          <aside className="panel roster">
-            <div className="panel-heading">
-              <div><p className="eyebrow">SQUAD</p><h2>Players</h2></div>
-              <span className="count">{visiblePlayers.length}</span>
-            </div>
-            <div className="roster-filters">
-              <input
-                aria-label="Search players"
-                placeholder="Search name or club"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <select
-                aria-label="Filter by league"
-                value={selectedLeague}
-                onChange={(event) => setSelectedLeague(event.target.value)}
+      <Card>
+        <CardHeader className="gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <CardTitle>Players</CardTitle>
+            <CardDescription>
+              Latest Transfermarkt value vs. the model&apos;s prediction for the
+              next valuation. “Rising” means the predicted growth is in the top
+              15% of similar players (same position, age group and league tier),
+              the model predicts an increase, and the value is at least €500k.
+            </CardDescription>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              aria-label="Search players"
+              className="pl-8"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search player"
+              value={search}
+            />
+          </div>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {error ? (
+            <p className="text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Player</TableHead>
+                <TableHead className="hidden md:table-cell">Position</TableHead>
+                <TableHead className="hidden lg:table-cell">Club</TableHead>
+                <TableHead className="hidden lg:table-cell">League</TableHead>
+                <TableHead className="text-right">Age</TableHead>
+                <TableHead className="text-right">Latest value</TableHead>
+                <TableHead className="text-right">Prediction</TableHead>
+                <TableHead className="hidden text-right sm:table-cell">
+                  Change
+                </TableHead>
+                <TableHead>Flag</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {page === null
+                ? Array.from({ length: 8 }, (_, index) => (
+                    <TableRow key={index}>
+                      <TableCell colSpan={9}>
+                        <Skeleton className="h-5 w-full" />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                : page.items.map((player) => {
+                    const change =
+                      player.predicted_value_eur === null
+                        ? null
+                        : (player.predicted_value_eur -
+                            player.latest_market_value_eur) /
+                          Math.max(player.latest_market_value_eur, 1)
+                    return (
+                      <TableRow key={player.id}>
+                        <TableCell className="font-medium">
+                          <Link
+                            className="flex items-center gap-2 hover:underline"
+                            href={`/players/${player.id}`}
+                          >
+                            <PlayerAvatar
+                              className="size-7 text-xs"
+                              name={player.name}
+                              src={player.image_url}
+                            />
+                            {player.name}
+                          </Link>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          {player.position}
+                        </TableCell>
+                        <TableCell
+                          className="hidden max-w-56 truncate lg:table-cell"
+                          title={player.club}
+                        >
+                          {player.club}
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          {leagueName(player.league)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {player.age}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {euro(player.latest_market_value_eur)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {player.predicted_value_eur === null
+                            ? "–"
+                            : euro(player.predicted_value_eur)}
+                        </TableCell>
+                        <TableCell className="hidden text-right sm:table-cell">
+                          {change === null ? (
+                            "–"
+                          ) : (
+                            <ChangeValue ratio={change} />
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <FlagBadge flag={player.flag} />
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+              {page && page.items.length === 0 ? (
+                <TableRow>
+                  <TableCell className="text-muted-foreground" colSpan={9}>
+                    No players match “{query}”.
+                  </TableCell>
+                </TableRow>
+              ) : null}
+            </TableBody>
+          </Table>
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>
+              {from.toLocaleString("en")}–{to.toLocaleString("en")} of{" "}
+              {total.toLocaleString("en")}
+            </span>
+            <div className="flex gap-2">
+              <Button
+                aria-label="Previous page"
+                disabled={offset === 0}
+                onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+                size="icon-sm"
+                variant="outline"
               >
-                <option value="all">All leagues</option>
-                {leagueOptions.map((league) => (
-                  <option key={league} value={league}>
-                    {leagueLabels[league] ?? league}
-                  </option>
-                ))}
-              </select>
+                <ChevronLeftIcon />
+              </Button>
+              <Button
+                aria-label="Next page"
+                disabled={offset + PAGE_SIZE >= total}
+                onClick={() => setOffset(offset + PAGE_SIZE)}
+                size="icon-sm"
+                variant="outline"
+              >
+                <ChevronRightIcon />
+              </Button>
             </div>
-            <div className="player-list">
-              {visiblePlayers.map((player) => (
-                <button
-                  className={`player-row ${selectedId === player.id ? "selected" : ""}`}
-                  key={player.id}
-                  aria-pressed={selectedId === player.id}
-                  onClick={() => {
-                    setSelectedId(player.id);
-                    setPrediction(null);
-                    setError("");
-                  }}
-                >
-                  <span className="player-pill-label">{player.name}</span>
-                </button>
-              ))}
-              {!visiblePlayers.length && <p className="empty">No matching players.</p>}
-            </div>
-          </aside>
-
-          <section className="content">
-            {detail && detail.id === selectedId ? (
-              <>
-                <section className="panel profile">
-                  <div>
-                    <p className="eyebrow">{detail.club} / {detail.league}</p>
-                    <h2>{detail.name}</h2>
-                    <p className="muted">{detail.position} <span>/</span> Age {detail.age}</p>
-                  </div>
-                  <div className="value-block">
-                    <span className="muted">LATEST MARKET VALUE</span>
-                    <strong>{euro(detail.latest_market_value_eur)}</strong>
-                  </div>
-                </section>
-
-                <div className="cards">
-                  <section className="panel">
-                    <div className="panel-heading"><div><p className="eyebrow">HISTORY</p><h2>Market value</h2></div></div>
-                    <ValueChart valuations={detail.valuations} />
-                  </section>
-                  <div className="side-panels">
-                    <section className="panel prediction-panel">
-                      <div className="panel-heading"><div><p className="eyebrow">MODEL OUTPUT</p><h2>Prediction</h2></div></div>
-                      {prediction?.player_id === detail.id ? (
-                        <div className="prediction">
-                          <div className="prediction-main">
-                            <span className="prediction-label">PREDICTED VALUE</span>
-                            <strong>{euro(prediction.predicted_value_eur)}</strong>
-                          </div>
-                          <div className="prediction-comparison">
-                            <span className="prediction-label">CHANGE VS CURRENT</span>
-                            <div className={`prediction-change ${prediction.difference_eur >= 0 ? "positive" : "negative"}`}>
-                              <span aria-hidden="true">
-                                {prediction.difference_eur > 0 ? "▲" : prediction.difference_eur < 0 ? "▼" : "◆"}
-                              </span>
-                              <span>{prediction.difference_eur >= 0 ? "+" : ""}{euro(prediction.difference_eur)}</span>
-                            </div>
-                          </div>
-                          <small className="prediction-status">{prediction.is_undervalued ? "Potentially undervalued" : "Within valuation range"}</small>
-                        </div>
-                      ) : (
-                        <p className="empty">Calculating prediction...</p>
-                      )}
-                    </section>
-                    <section className="panel stats-panel">
-                      <div className="panel-heading"><div><p className="eyebrow">PLAYER STATS</p><h2>Coming soon</h2></div></div>
-                      <div className="stats-placeholder" aria-hidden="true"><span /><span /><span /></div>
-                      <p className="muted">Player statistics will be added here.</p>
-                    </section>
-                  </div>
-                </div>
-
-                {metrics && (
-                  <section className="panel metrics">
-                    <div className="panel-heading"><div><p className="eyebrow">VALIDATION</p><h2>Model metrics</h2></div><span className="badge">{metrics.model_name}</span></div>
-                    <div className="metric-grid">
-                      <div>
-                        <span>R² · model / baseline</span>
-                        <strong>{metrics.r2.toFixed(3)} / {metrics.persistence_baseline?.r2.toFixed(3) ?? "n/a"}</strong>
-                        <small>Closer to 1 is better.</small>
-                      </div>
-                      <div>
-                        <span>Log MAE · model / baseline</span>
-                        <strong>{metrics.mae_log.toFixed(3)} / {metrics.persistence_baseline?.mae_log.toFixed(3) ?? "n/a"}</strong>
-                        <small>Lower average log-scale error is better.</small>
-                      </div>
-                      <div>
-                        <span>Holdout seasons</span>
-                        <strong>{Object.keys(metrics.error_by_season).length}</strong>
-                        <small>Years in chronological evaluation.</small>
-                      </div>
-                      <div>
-                        <span>Compared with baseline</span>
-                        <strong className={metrics.beats_persistence === true ? "positive" : metrics.beats_persistence === false ? "negative" : ""}>
-                          {metrics.beats_persistence === true ? "Outperforms" : metrics.beats_persistence === false ? "Does not outperform" : "Unavailable"}
-                        </strong>
-                        <small>Checks both R² and log MAE.</small>
-                      </div>
-                    </div>
-                  </section>
-                )}
-              </>
-            ) : (
-              <section className="panel empty">
-                {selectedId === null ? "Select a player to view details." : "Loading player details..."}
-              </section>
-            )}
-          </section>
-        </div>
-      )}
-      <footer>Values and predictions are for academic demonstration only.</footer>
-    </main>
-  );
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
 }

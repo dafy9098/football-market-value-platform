@@ -1,0 +1,861 @@
+diff --git a/backend/app/data_access/player_repository.py b/backend/app/data_access/player_repository.py
+index b49c022..394eb86 100644
+--- a/backend/app/data_access/player_repository.py
++++ b/backend/app/data_access/player_repository.py
+@@ -1,147 +1,187 @@
+-"""Layer 3: read application data from the generated Gold Parquet tables."""
+-
+-import json
+-import os
+-from pathlib import Path
+-
+-import duckdb
+-
+-from app.schemas import Metrics, Player, Prediction, Valuation
+-
+-_DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[3] / "data"
+-_PREDICTIONS: list[Prediction] = []
+-
+-
+-class DataUnavailableError(RuntimeError):
+-    """Raised when a required generated data artifact is missing or invalid."""
+-
+-
+-def _gold_dir() -> Path:
+-    return Path(os.environ.get("FOOTBALL_GOLD_DIR", _DEFAULT_DATA_ROOT / "gold"))
+-
+-
+-def _players_path() -> Path:
+-    path = _gold_dir() / "players.parquet"
+-    if not path.is_file():
+-        raise DataUnavailableError(
+-            f"Gold player table not found at {path}; run data_pipeline/build_gold.py first"
+-        )
+-    return path
+-
+-
+-def _valuations_path() -> Path:
+-    path = _gold_dir() / "valuations.parquet"
+-    if not path.is_file():
+-        raise DataUnavailableError(
+-            f"Gold valuation table not found at {path}; run data_pipeline/build_gold.py first"
+-        )
+-    return path
+-
+-
+-def _metrics_path() -> Path:
+-    return Path(
+-        os.environ.get(
+-            "FOOTBALL_METRICS_PATH", _DEFAULT_DATA_ROOT / "models" / "metrics.json"
+-        )
+-    )
+-
+-
+-def _player_from_row(row: tuple[object, ...]) -> Player:
+-    return Player(
+-        id=row[0],
+-        name=row[1],
+-        position=row[2],
+-        club=row[3],
+-        league=row[4],
+-        age=row[5],
+-        latest_market_value_eur=row[6],
+-    )
+-
+-
+-def read_players(search: str | None = None) -> list[Player]:
+-    path = _players_path()
+-    with duckdb.connect(":memory:") as connection:
+-        rows = connection.execute(
+-            """
+-            SELECT id, name, position, club, league, age, latest_market_value_eur
+-            FROM read_parquet(?)
+-            WHERE (? IS NULL OR contains(lower(name), lower(?)))
+-            ORDER BY id
+-            """,
+-            [str(path), search, search],
+-        ).fetchall()
+-    return [_player_from_row(row) for row in rows]
+-
+-
+-def read_player(player_id: int) -> Player | None:
+-    path = _players_path()
+-    with duckdb.connect(":memory:") as connection:
+-        row = connection.execute(
+-            """
+-            SELECT id, name, position, club, league, age, latest_market_value_eur
+-            FROM read_parquet(?)
+-            WHERE id = ?
+-            LIMIT 1
+-            """,
+-            [str(path), player_id],
+-        ).fetchone()
+-    return _player_from_row(row) if row is not None else None
+-
+-
+-def read_players_page(
+-    search: str | None = None, limit: int = 50, offset: int = 0
+-) -> tuple[list[Player], int]:
+-    path = _players_path()
+-    with duckdb.connect(":memory:") as connection:
+-        total = connection.execute(
+-            """
+-            SELECT count(*)
+-            FROM read_parquet(?)
+-            WHERE (? IS NULL OR contains(lower(name), lower(?)))
+-            """,
+-            [str(path), search, search],
+-        ).fetchone()[0]
+-        rows = connection.execute(
+-            """
+-            SELECT id, name, position, club, league, age, latest_market_value_eur
+-            FROM read_parquet(?)
+-            WHERE (? IS NULL OR contains(lower(name), lower(?)))
+-            ORDER BY id
+-            LIMIT ? OFFSET ?
+-            """,
+-            [str(path), search, search, limit, offset],
+-        ).fetchall()
+-    return [_player_from_row(row) for row in rows], total
+-
+-
+-def read_valuations(player_id: int) -> list[Valuation]:
+-    path = _valuations_path()
+-    with duckdb.connect(":memory:") as connection:
+-        rows = connection.execute(
+-            """
+-            SELECT date, market_value_eur
+-            FROM read_parquet(?)
+-            WHERE player_id = ?
+-            ORDER BY date
+-            """,
+-            [str(path), player_id],
+-        ).fetchall()
+-    return [Valuation(date=row[0], market_value_eur=row[1]) for row in rows]
+-
+-
+-def write_prediction(prediction: Prediction) -> None:
+-    _PREDICTIONS.append(prediction)
+-
+-
+-def read_predictions(limit: int = 20) -> list[Prediction]:
+-    return list(reversed(_PREDICTIONS))[:limit]
+-
+-
+-def read_metrics() -> Metrics:
+-    path = _metrics_path()
+-    if not path.is_file():
+-        raise DataUnavailableError(
+-            f"Model metrics not found at {path}; run data_pipeline/train_model.py first"
+-        )
+-    with path.open(encoding="utf-8") as metrics_file:
+-        return Metrics.model_validate(json.load(metrics_file))
++"""Layer 3: read application data from the generated Gold Parquet tables."""
++
++import json
++import os
++from pathlib import Path
++
++import duckdb
++
++from app.schemas import Metrics, Player, Prediction, Valuation
++
++_DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[3] / "data"
++_PREDICTIONS: list[Prediction] = []
++
++
++class DataUnavailableError(RuntimeError):
++    """Raised when a required generated data artifact is missing or invalid."""
++
++
++def _gold_dir() -> Path:
++    return Path(os.environ.get("FOOTBALL_GOLD_DIR", _DEFAULT_DATA_ROOT / "gold"))
++
++
++def _players_path() -> Path:
++    path = _gold_dir() / "players.parquet"
++    if not path.is_file():
++        raise DataUnavailableError(
++            f"Gold player table not found at {path}; run data_pipeline/build_gold.py first"
++        )
++    return path
++
++
++def _valuations_path() -> Path:
++    path = _gold_dir() / "valuations.parquet"
++    if not path.is_file():
++        raise DataUnavailableError(
++            f"Gold valuation table not found at {path}; run data_pipeline/build_gold.py first"
++        )
++    return path
++
++
++def _metrics_path() -> Path:
++    return Path(
++        os.environ.get(
++            "FOOTBALL_METRICS_PATH", _DEFAULT_DATA_ROOT / "models" / "metrics.json"
++        )
++    )
++
++
++_PROFILE_COLUMNS = (
++    "image_url",
++    "height_cm",
++    "foot",
++    "citizenship",
++    "sub_position",
++    "contract_expires",
++    "peak_value_eur",
++)
++_PREDICTION_COLUMNS = ("predicted_value_eur", "excess_growth", "flag")
++
++
++def _predictions_path() -> Path:
++    return Path(os.environ.get("FOOTBALL_PREDICTIONS_PATH", _gold_dir() / "predictions.parquet"))
++
++
++def _select_players(
++    connection: duckdb.DuckDBPyConnection,
++    where: str = "",
++    params: list[object] | None = None,
++    tail: str = "",
++    tail_params: list[object] | None = None,
++) -> list[Player]:
++    """Read players; optional profile columns and the predictions table are used when present."""
++    players_path = _players_path()
++    available = {
++        row[0]
++        for row in connection.execute(
++            "DESCRIBE SELECT * FROM read_parquet(?)", [str(players_path)]
++        ).fetchall()
++    }
++    select = [
++        "p.id",
++        "p.name",
++        "p.position",
++        "p.club",
++        "p.league",
++        "p.age",
++        "p.latest_market_value_eur",
++    ]
++    select += [f"p.{c}" if c in available else f"NULL AS {c}" for c in _PROFILE_COLUMNS]
++    source = "read_parquet(?) p"
++    arguments: list[object] = [str(players_path)]
++    predictions_path = _predictions_path()
++    if predictions_path.is_file():
++        select += [f"pr.{c}" for c in _PREDICTION_COLUMNS]
++        source += " LEFT JOIN read_parquet(?) pr ON pr.player_id = p.id"
++        arguments.append(str(predictions_path))
++    else:
++        select += [f"NULL AS {c}" for c in _PREDICTION_COLUMNS]
++    cursor = connection.execute(
++        f"SELECT {', '.join(select)} FROM {source} {where} {tail}",
++        arguments + (params or []) + (tail_params or []),
++    )
++    names = [column[0] for column in cursor.description]
++    return [Player(**dict(zip(names, row, strict=True))) for row in cursor.fetchall()]
++
++
++_SEARCH = "WHERE (? IS NULL OR contains(lower(p.name), lower(?)))"
++
++
++def read_players(search: str | None = None) -> list[Player]:
++    with duckdb.connect(":memory:") as connection:
++        return _select_players(connection, _SEARCH, [search, search], "ORDER BY p.id")
++
++
++def read_player(player_id: int) -> Player | None:
++    with duckdb.connect(":memory:") as connection:
++        rows = _select_players(connection, "WHERE p.id = ?", [player_id], "LIMIT 1")
++    return rows[0] if rows else None
++
++
++def read_players_page(
++    search: str | None = None, limit: int = 50, offset: int = 0
++) -> tuple[list[Player], int]:
++    path = _players_path()
++    with duckdb.connect(":memory:") as connection:
++        total = connection.execute(
++            """
++            SELECT count(*)
++            FROM read_parquet(?)
++            WHERE (? IS NULL OR contains(lower(name), lower(?)))
++            """,
++            [str(path), search, search],
++        ).fetchone()[0]
++        items = _select_players(
++            connection,
++            _SEARCH,
++            [search, search],
++            "ORDER BY p.latest_market_value_eur DESC, p.id LIMIT ? OFFSET ?",
++            [limit, offset],
++        )
++    return items, total
++
++
++def read_flag(player_id: int) -> tuple[str, float | None] | None:
++    """Flag and excess growth from the batch predictions table, if it exists."""
++    path = _predictions_path()
++    if not path.is_file():
++        return None
++    with duckdb.connect(":memory:") as connection:
++        row = connection.execute(
++            "SELECT flag, excess_growth FROM read_parquet(?) WHERE player_id = ? LIMIT 1",
++            [str(path), player_id],
++        ).fetchone()
++    return (row[0], row[1]) if row is not None else None
++
++
++def read_valuations(player_id: int) -> list[Valuation]:
++    path = _valuations_path()
++    with duckdb.connect(":memory:") as connection:
++        rows = connection.execute(
++            """
++            SELECT date, market_value_eur
++            FROM read_parquet(?)
++            WHERE player_id = ?
++            ORDER BY date
++            """,
++            [str(path), player_id],
++        ).fetchall()
++    return [Valuation(date=row[0], market_value_eur=row[1]) for row in rows]
++
++
++def write_prediction(prediction: Prediction) -> None:
++    _PREDICTIONS.append(prediction)
++
++
++def read_predictions(limit: int = 20) -> list[Prediction]:
++    return list(reversed(_PREDICTIONS))[:limit]
++
++
++def read_metrics() -> Metrics:
++    path = _metrics_path()
++    if not path.is_file():
++        raise DataUnavailableError(
++            f"Model metrics not found at {path}; run data_pipeline/train_model.py first"
++        )
++    with path.open(encoding="utf-8") as metrics_file:
++        return Metrics.model_validate(json.load(metrics_file))
+diff --git a/backend/app/main.py b/backend/app/main.py
+index ba89493..dab7f2e 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -1,31 +1,33 @@
+-from fastapi import FastAPI
+-from fastapi.middleware.cors import CORSMiddleware
+-from fastapi.requests import Request
+-from fastapi.responses import JSONResponse
+-
+-from app.controllers.player_controller import router
+-from app.data_access.player_repository import DataUnavailableError
+-from app.services.player_service import ModelUnavailableError
+-
+-app = FastAPI(title="Football Market Value API", version="0.1.0")
+-
+-# Izinkan dashboard Next.js lokal memanggil API saat pengembangan.
+-app.add_middleware(
+-    CORSMiddleware,
+-    allow_origins=["http://localhost:3000"],
+-    allow_methods=["*"],
+-    allow_headers=["*"],
+-)
+-
+-app.include_router(router)
+-
+-
+-@app.exception_handler(DataUnavailableError)
+-@app.exception_handler(ModelUnavailableError)
+-async def unavailable_artifact(request: Request, exc: RuntimeError) -> JSONResponse:
+-    return JSONResponse(status_code=503, content={"detail": str(exc)})
+-
+-
+-@app.get("/health")
+-def health() -> dict[str, str]:
+-    return {"status": "ok"}
++import os
++
++from fastapi import FastAPI
++from fastapi.middleware.cors import CORSMiddleware
++from fastapi.requests import Request
++from fastapi.responses import JSONResponse
++
++from app.controllers.player_controller import router
++from app.data_access.player_repository import DataUnavailableError
++from app.services.player_service import ModelUnavailableError
++
++app = FastAPI(title="Football Market Value API", version="0.1.0")
++
++# Allow the dashboard to call the API. Set CORS_ORIGINS (comma-separated) in production.
++app.add_middleware(
++    CORSMiddleware,
++    allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(","),
++    allow_methods=["*"],
++    allow_headers=["*"],
++)
++
++app.include_router(router)
++
++
++@app.exception_handler(DataUnavailableError)
++@app.exception_handler(ModelUnavailableError)
++async def unavailable_artifact(request: Request, exc: RuntimeError) -> JSONResponse:
++    return JSONResponse(status_code=503, content={"detail": str(exc)})
++
++
++@app.get("/health")
++def health() -> dict[str, str]:
++    return {"status": "ok"}
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index 5b2a7a9..b0db164 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -5,6 +5,7 @@ Changing this file changes the contract, so notify the whole team.
+ """
+ 
+ from datetime import date, datetime
++from typing import Literal
+ 
+ from pydantic import BaseModel, Field
+ 
+@@ -17,6 +18,20 @@ class Player(BaseModel):
+     league: str
+     age: int
+     latest_market_value_eur: int
++    # contract v2: optional profile fields (null when the data does not have them)
++    image_url: str | None = None
++    height_cm: int | None = None
++    foot: str | None = None
++    citizenship: str | None = None
++    sub_position: str | None = None
++    contract_expires: date | None = None
++    peak_value_eur: int | None = None
++    # contract v2: batch prediction, null until data_pipeline/score_players.py has run
++    predicted_value_eur: int | None = None
++    excess_growth: float | None = Field(
++        default=None, description="predicted log growth minus the peer-group median"
++    )
++    flag: Literal["Rising", "Steady"] | None = None
+ 
+ class PlayerPage(BaseModel):
+     items: list[Player]
+@@ -43,7 +58,9 @@ class Prediction(BaseModel):
+     predicted_value_eur: int
+     last_known_value_eur: int
+     difference_eur: int = Field(description="prediksi dikurangi nilai terakhir")
+-    is_undervalued: bool
++    is_undervalued: bool = Field(description="deprecated: same as flag == 'Rising'")
++    flag: Literal["Rising", "Steady"] = "Steady"
++    excess_growth: float | None = None
+     predicted_at: datetime
+     model_version: str
+ 
+diff --git a/backend/app/services/player_service.py b/backend/app/services/player_service.py
+index 45e7e53..6e40ebf 100644
+--- a/backend/app/services/player_service.py
++++ b/backend/app/services/player_service.py
+@@ -81,13 +81,21 @@ def predict(player_id: int) -> Prediction:
+         raise PlayerNotFoundError(player_id)
+     predicted = _predict_value(player)
+     last = player.latest_market_value_eur
++    rating = repo.read_flag(player.id)
++    if rating is None:  # no batch predictions table yet: fall back to the simple +15% rule
++        flag = "Rising" if predicted >= last * (1 + UNDERVALUED_THRESHOLD) else "Steady"
++        excess_growth = None
++    else:
++        flag, excess_growth = rating
+     result = Prediction(
+         player_id=player.id,
+         player_name=player.name,
+         predicted_value_eur=predicted,
+         last_known_value_eur=last,
+         difference_eur=predicted - last,
+-        is_undervalued=predicted >= last * (1 + UNDERVALUED_THRESHOLD),
++        is_undervalued=flag == "Rising",
++        flag=flag,
++        excess_growth=excess_growth,
+         predicted_at=datetime.now(UTC),
+         model_version=repo.read_metrics().model_name,
+     )
+diff --git a/backend/requirements-dev.txt b/backend/requirements-dev.txt
+index ef89d7c..32765bb 100644
+--- a/backend/requirements-dev.txt
++++ b/backend/requirements-dev.txt
+@@ -2,3 +2,5 @@
+ pytest>=8
+ httpx>=0.27
+ ruff>=0.6
++pandas>=2.2
++pyarrow>=15
+diff --git a/backend/requirements.txt b/backend/requirements.txt
+index 3b6bbca..90b9237 100644
+--- a/backend/requirements.txt
++++ b/backend/requirements.txt
+@@ -4,4 +4,4 @@ pydantic>=2.7
+ duckdb>=1.2
+ joblib>=1.4
+ numpy>=2.0
+-scikit-learn>=1.6
++scikit-learn>=1.8,<1.9
+diff --git a/d_b/backend/tests/test_contract_v2.py b/backend/tests/test_contract_v2.py
+new file mode 100644
+index 0000000..22de166
+--- /dev/null
++++ b/backend/tests/test_contract_v2.py
+@@ -0,0 +1,148 @@
++"""Contract v2: optional profile fields and batch predictions (flag, excess growth)."""
++
++import os
++import subprocess
++import sys
++from pathlib import Path
++
++import duckdb
++import pandas as pd
++from fastapi.testclient import TestClient
++
++from app.main import app
++
++client = TestClient(app)
++ROOT = Path(__file__).resolve().parents[2]
++
++
++def _gold_dir() -> Path:
++    return Path(os.environ["FOOTBALL_GOLD_DIR"])
++
++
++def _write_predictions() -> None:
++    frame = pd.DataFrame(
++        {
++            "player_id": [1, 2],
++            "predicted_value_eur": [25_000_000, 7_000_000],
++            "excess_growth": [0.21, -0.05],
++            "flag": ["Rising", "Steady"],
++        }
++    )
++    frame.to_parquet(_gold_dir() / "predictions.parquet", index=False)
++
++
++def test_fields_are_null_without_predictions_table_or_profile_columns():
++    player = client.get("/players/1").json()
++    for field in ("flag", "predicted_value_eur", "excess_growth", "image_url", "height_cm"):
++        assert player[field] is None
++
++
++def test_players_list_joins_batch_predictions():
++    _write_predictions()
++    items = {p["id"]: p for p in client.get("/players").json()["items"]}
++    assert items[1]["flag"] == "Rising"
++    assert items[1]["predicted_value_eur"] == 25_000_000
++    assert items[2]["flag"] == "Steady"
++    assert items[3]["flag"] is None  # not in the predictions table
++
++
++def test_predict_takes_flag_from_batch_table():
++    _write_predictions()
++    body = client.post("/predict", json={"player_id": 2}).json()
++    assert body["flag"] == "Steady"
++    assert body["is_undervalued"] is False
++    assert body["excess_growth"] == -0.05
++
++
++def test_predict_falls_back_to_simple_rule_without_table():
++    body = client.post("/predict", json={"player_id": 1}).json()
++    assert body["flag"] == "Rising"
++    assert body["excess_growth"] is None
++
++
++def test_profile_columns_are_returned_when_present():
++    path = _gold_dir() / "players.parquet"
++    with duckdb.connect(":memory:") as connection:
++        connection.execute(f"CREATE TABLE p AS SELECT * FROM read_parquet('{path}')")
++        connection.execute("ALTER TABLE p ADD COLUMN image_url VARCHAR")
++        connection.execute("ALTER TABLE p ADD COLUMN height_cm INTEGER")
++        connection.execute("ALTER TABLE p ADD COLUMN contract_expires DATE")
++        connection.execute(
++            "UPDATE p SET image_url = 'https://example.test/1.jpg', height_cm = 181,"
++            " contract_expires = DATE '2028-06-30' WHERE id = 1"
++        )
++        connection.execute(f"COPY p TO '{path}' (FORMAT PARQUET)")
++    player = client.get("/players/1").json()
++    assert player["image_url"] == "https://example.test/1.jpg"
++    assert player["height_cm"] == 181
++    assert player["contract_expires"] == "2028-06-30"
++    assert player["foot"] is None
++
++
++def test_score_players_writes_predictions_table(tmp_path):
++    out_dir = tmp_path / "gold_copy"
++    out_dir.mkdir()
++    for name in ("players.parquet", "valuations.parquet"):
++        (out_dir / name).write_bytes((_gold_dir() / name).read_bytes())
++    model_path = Path(os.environ["FOOTBALL_MODEL_PATH"])
++    subprocess.run(
++        [
++            sys.executable,
++            str(ROOT / "data_pipeline" / "score_players.py"),
++            "--gold-dir",
++            str(out_dir),
++            "--model-dir",
++            str(model_path.parent),
++        ],
++        check=True,
++        cwd=ROOT,
++        capture_output=True,
++    )
++    result = pd.read_parquet(out_dir / "predictions.parquet")
++    assert sorted(result["player_id"]) == [1, 2, 3]
++    assert set(result["flag"]) <= {"Rising", "Steady"}
++    assert result["model_version"].iloc[0] == "hist-gradient-boosting"
++
++
++def test_build_gold_carries_profile_columns(tmp_path):
++    raw, out = tmp_path / "raw", tmp_path / "data"
++    raw.mkdir()
++    (raw / "players.csv").write_text(
++        "player_id,name,position,date_of_birth,image_url,height_in_cm,foot,"
++        "country_of_citizenship,sub_position,contract_expiration_date,"
++        "highest_market_value_in_eur\n"
++        "1,Player One,Attack,2000-01-01,https://example.test/1.jpg,181.0,left,Spain,"
++        "Right Winger,2028-06-30,5000000\n",
++        encoding="utf-8",
++    )
++    (raw / "player_valuations.csv").write_text(
++        "player_id,date,market_value_in_eur\n1,2023-06-01,1000000\n1,2024-06-01,2000000\n",
++        encoding="utf-8",
++    )
++    subprocess.run(
++        [
++            sys.executable,
++            str(ROOT / "data_pipeline" / "build_gold.py"),
++            "--input-dir",
++            str(raw),
++            "--output-dir",
++            str(out),
++        ],
++        check=True,
++        cwd=ROOT,
++        capture_output=True,
++    )
++    row = (
++        duckdb.connect(":memory:")
++        .execute(
++            "SELECT image_url, height_cm, foot, citizenship, sub_position,"
++            " contract_expires, peak_value_eur FROM read_parquet(?)",
++            [str(out / "gold" / "players.parquet")],
++        )
++        .fetchone()
++    )
++    assert row[0] == "https://example.test/1.jpg"
++    assert row[1:4] == (181, "left", "Spain")
++    assert row[4] == "Right Winger"
++    assert str(row[5]) == "2028-06-30"
++    assert row[6] == 5_000_000
+diff --git a/data_pipeline/build_gold.py b/data_pipeline/build_gold.py
+index 543cde2..b1ce85b 100644
+--- a/data_pipeline/build_gold.py
++++ b/data_pipeline/build_gold.py
+@@ -76,6 +76,35 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
+             if "current_club_domestic_competition_id" in player_columns
+             else "'Unknown'"
+         )
++        def optional(column: str, expression: str) -> str:
++            return expression if column in player_columns else "NULL"
++
++        profile_expressions = {
++            "image_url": optional(
++                "image_url", "nullif(trim(cast(image_url AS varchar)), '')"
++            ),
++            "height_cm": optional("height_in_cm", "try_cast(height_in_cm AS INTEGER)"),
++            "foot": optional("foot", "nullif(trim(cast(foot AS varchar)), '')"),
++            "citizenship": optional(
++                "country_of_citizenship",
++                "nullif(trim(cast(country_of_citizenship AS varchar)), '')",
++            ),
++            "sub_position": optional(
++                "sub_position", "nullif(trim(cast(sub_position AS varchar)), '')"
++            ),
++            "contract_expires": optional(
++                "contract_expiration_date", "try_cast(contract_expiration_date AS DATE)"
++            ),
++            "peak_value_eur": optional(
++                "highest_market_value_in_eur",
++                "try_cast(highest_market_value_in_eur AS BIGINT)",
++            ),
++        }
++        profile_select = ",\n                ".join(
++            f"{expression} AS {name}" for name, expression in profile_expressions.items()
++        )
++        profile_names = ", ".join(profile_expressions)
++        profile_ranked = ", ".join(f"p.{name}" for name in profile_expressions)
+         connection.execute(
+             f"""
+             CREATE TEMP VIEW silver_players AS
+@@ -85,7 +114,8 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
+                 coalesce(nullif(trim(cast(position AS varchar)), ''), 'Unknown') AS position,
+                 {club_expression} AS club,
+                 {league_expression} AS league,
+-                try_cast(date_of_birth AS DATE) AS date_of_birth
++                try_cast(date_of_birth AS DATE) AS date_of_birth,
++                {profile_select}
+             FROM {players_source}
+             WHERE try_cast(player_id AS BIGINT) IS NOT NULL
+               AND nullif(trim(cast(name AS varchar)), '') IS NOT NULL
+@@ -118,10 +148,11 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
+ 
+         _copy_parquet(
+             connection,
+-            """
++            f"""
+             WITH ranked AS (
+                 SELECT
+                     p.id, p.name, p.position, p.club, p.league, p.date_of_birth,
++                    {profile_ranked},
+                     v.market_value_eur, v.date,
+                     row_number() OVER (PARTITION BY p.id ORDER BY v.date DESC) AS rank
+                 FROM silver_players p
+@@ -132,7 +163,8 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
+                 date_diff('year', date_of_birth, date)
+                     - CASE WHEN strftime(date, '%m-%d') < strftime(date_of_birth, '%m-%d')
+                            THEN 1 ELSE 0 END AS age,
+-                market_value_eur AS latest_market_value_eur
++                market_value_eur AS latest_market_value_eur,
++                {profile_names}
+             FROM ranked
+             WHERE rank = 1
+             """,
+diff --git a/d_b/data_pipeline/score_players.py b/data_pipeline/score_players.py
+new file mode 100644
+index 0000000..9c8f50f
+--- /dev/null
++++ b/data_pipeline/score_players.py
+@@ -0,0 +1,129 @@
++"""Batch scoring: predict the next valuation for every player and flag "Rising" players.
++
++Reads the Gold tables and the trained model, writes data/gold/predictions.parquet.
++The API only reads this table, so it never has to load the model per request.
++
++Flag rule (see docs/DESIGN.md, section 8):
++  peer group     = position x age band x league tier
++  excess_growth  = predicted log growth - median predicted log growth of the peer group
++  Rising         = top 15% of excess_growth inside the peer group, and the player has
++                   a value >= EUR 500k, and a predicted increase. Peer groups use
++                   active players only (a valuation in the last 18 months of the data).
++"""
++
++import argparse
++import json
++from pathlib import Path
++
++import duckdb
++import joblib
++import numpy as np
++import pandas as pd
++
++TOP_LEAGUES = {"GB1", "ES1", "L1", "IT1", "FR1"}
++RISING_PERCENTILE = 0.85
++MIN_VALUE_EUR = 500_000
++MAX_STALENESS_DAYS = 548
++
++
++def _age_band(age: pd.Series) -> pd.Series:
++    bands = pd.cut(age, bins=[-1, 21, 25, 29, 200], labels=["<=21", "22-25", "26-29", "30+"])
++    return bands.astype(str)
++
++
++def score(
++    gold_dir: Path, model_dir: Path, model_file: str, out_path: Path
++) -> pd.DataFrame:
++    with duckdb.connect(":memory:") as connection:
++        frame = connection.execute(
++            """
++            WITH ranked AS (
++                SELECT player_id, date, market_value_eur,
++                       lag(market_value_eur) OVER w AS previous_value,
++                       lag(date) OVER w AS previous_date,
++                       row_number() OVER (PARTITION BY player_id ORDER BY date DESC) AS rn
++                FROM read_parquet(?)
++                WINDOW w AS (PARTITION BY player_id ORDER BY date)
++            )
++            SELECT p.id AS player_id, p.position, p.league, p.age,
++                   r.date AS as_of_date, r.market_value_eur AS last_value,
++                   coalesce(r.previous_value, r.market_value_eur) AS previous_value,
++                   coalesce(date_diff('day', r.previous_date, r.date), 0) AS days_since_previous
++            FROM ranked r JOIN read_parquet(?) p ON p.id = r.player_id
++            WHERE r.rn = 1
++            """,
++            [str(gold_dir / "valuations.parquet"), str(gold_dir / "players.parquet")],
++        ).df()
++
++    log_value = np.log1p(frame["last_value"].to_numpy(dtype=float))
++    log_change = log_value - np.log1p(frame["previous_value"].to_numpy(dtype=float))
++    age = frame["age"].to_numpy(dtype=float)
++    features = np.column_stack(
++        [
++            age,
++            log_value,
++            log_change,
++            np.log1p(frame["days_since_previous"].to_numpy(dtype=float)),
++            age * log_change,
++            log_value * log_change,
++        ]
++    )
++    model = joblib.load(model_dir / model_file)
++    growth = model.predict(features)
++    predicted = np.maximum(0, np.rint(np.expm1(log_value + growth))).astype("int64")
++    # Same log-growth definition for the flag (log1p scale, floor at 0 as in the API).
++    frame["predicted_value"] = predicted
++    frame["log_growth"] = np.log1p(predicted) - log_value
++
++    frame["age_band"] = _age_band(frame["age"])
++    frame["league_tier"] = np.where(frame["league"].isin(TOP_LEAGUES), "top5", "other")
++    keys = ["position", "age_band", "league_tier"]
++    frame["peer_group"] = frame[keys].agg(" | ".join, axis=1)
++
++    # Peers are active players only: a valuation in the last 18 months of the data.
++    reference = pd.to_datetime(frame["as_of_date"]).max()
++    age_days = (reference - pd.to_datetime(frame["as_of_date"])).dt.days
++    frame["active"] = age_days <= MAX_STALENESS_DAYS
++    active = frame[frame["active"]]
++    grouped = active.groupby(keys)["log_growth"]
++    frame["peer_size"] = 0
++    frame["excess_growth"] = np.nan
++    frame["peer_percentile"] = np.nan
++    frame.loc[active.index, "peer_size"] = grouped.transform("size")
++    frame.loc[active.index, "excess_growth"] = active["log_growth"] - grouped.transform("median")
++    frame.loc[active.index, "peer_percentile"] = grouped.rank(pct=True)
++
++    eligible = (
++        frame["active"]
++        & (frame["last_value"] >= MIN_VALUE_EUR)
++        & (frame["peer_size"] >= 20)
++        & (frame["predicted_value"] > frame["last_value"])
++    )
++    is_rising = eligible & (frame["peer_percentile"] >= RISING_PERCENTILE)
++    frame["flag"] = np.where(is_rising, "Rising", "Steady")
++
++    metrics = json.loads((model_dir / "metrics.json").read_text(encoding="utf-8"))
++    frame["model_version"] = metrics["model_name"]
++    columns = ["player_id", "as_of_date", "last_value", "predicted_value", "excess_growth",
++               "flag", "peer_group", "peer_size", "model_version"]
++    result = frame[columns].rename(
++        columns={"last_value": "last_value_eur", "predicted_value": "predicted_value_eur"}
++    )
++    out_path.parent.mkdir(parents=True, exist_ok=True)
++    result.to_parquet(out_path, index=False)
++    return result
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--gold-dir", type=Path, default=Path("data/gold"))
++    parser.add_argument("--model-dir", type=Path, default=Path("data/models"))
++    parser.add_argument("--model-file", default="hist_gradient_boosting.joblib")
++    args = parser.parse_args()
++    out_path = args.gold_dir / "predictions.parquet"
++    result = score(args.gold_dir, args.model_dir, args.model_file, out_path)
++    print(f"{len(result):,} players scored; Rising: {(result.flag == 'Rising').sum():,}")
++
++
++if __name__ == "__main__":
++    main()

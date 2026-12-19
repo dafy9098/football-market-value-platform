@@ -106,7 +106,7 @@ def read_players_page(
             SELECT id, name, position, club, league, age, latest_market_value_eur
             FROM read_parquet(?)
             WHERE (? IS NULL OR contains(lower(name), lower(?)))
-            ORDER BY id
+            ORDER BY latest_market_value_eur DESC, id
             LIMIT ? OFFSET ?
             """,
             [str(path), search, search, limit, offset],
