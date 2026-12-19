@@ -46,46 +46,76 @@ def _metrics_path() -> Path:
     )
 
 
-def _player_from_row(row: tuple[object, ...]) -> Player:
-    return Player(
-        id=row[0],
-        name=row[1],
-        position=row[2],
-        club=row[3],
-        league=row[4],
-        age=row[5],
-        latest_market_value_eur=row[6],
+_PROFILE_COLUMNS = (
+    "image_url",
+    "height_cm",
+    "foot",
+    "citizenship",
+    "sub_position",
+    "contract_expires",
+    "peak_value_eur",
+)
+_PREDICTION_COLUMNS = ("predicted_value_eur", "excess_growth", "flag")
+
+
+def _predictions_path() -> Path:
+    return Path(os.environ.get("FOOTBALL_PREDICTIONS_PATH", _gold_dir() / "predictions.parquet"))
+
+
+def _select_players(
+    connection: duckdb.DuckDBPyConnection,
+    where: str = "",
+    params: list[object] | None = None,
+    tail: str = "",
+    tail_params: list[object] | None = None,
+) -> list[Player]:
+    """Read players; optional profile columns and the predictions table are used when present."""
+    players_path = _players_path()
+    available = {
+        row[0]
+        for row in connection.execute(
+            "DESCRIBE SELECT * FROM read_parquet(?)", [str(players_path)]
+        ).fetchall()
+    }
+    select = [
+        "p.id",
+        "p.name",
+        "p.position",
+        "p.club",
+        "p.league",
+        "p.age",
+        "p.latest_market_value_eur",
+    ]
+    select += [f"p.{c}" if c in available else f"NULL AS {c}" for c in _PROFILE_COLUMNS]
+    source = "read_parquet(?) p"
+    arguments: list[object] = [str(players_path)]
+    predictions_path = _predictions_path()
+    if predictions_path.is_file():
+        select += [f"pr.{c}" for c in _PREDICTION_COLUMNS]
+        source += " LEFT JOIN read_parquet(?) pr ON pr.player_id = p.id"
+        arguments.append(str(predictions_path))
+    else:
+        select += [f"NULL AS {c}" for c in _PREDICTION_COLUMNS]
+    cursor = connection.execute(
+        f"SELECT {', '.join(select)} FROM {source} {where} {tail}",
+        arguments + (params or []) + (tail_params or []),
     )
+    names = [column[0] for column in cursor.description]
+    return [Player(**dict(zip(names, row, strict=True))) for row in cursor.fetchall()]
+
+
+_SEARCH = "WHERE (? IS NULL OR contains(lower(p.name), lower(?)))"
 
 
 def read_players(search: str | None = None) -> list[Player]:
-    path = _players_path()
     with duckdb.connect(":memory:") as connection:
-        rows = connection.execute(
-            """
-            SELECT id, name, position, club, league, age, latest_market_value_eur
-            FROM read_parquet(?)
-            WHERE (? IS NULL OR contains(lower(name), lower(?)))
-            ORDER BY id
-            """,
-            [str(path), search, search],
-        ).fetchall()
-    return [_player_from_row(row) for row in rows]
+        return _select_players(connection, _SEARCH, [search, search], "ORDER BY p.id")
 
 
 def read_player(player_id: int) -> Player | None:
-    path = _players_path()
     with duckdb.connect(":memory:") as connection:
-        row = connection.execute(
-            """
-            SELECT id, name, position, club, league, age, latest_market_value_eur
-            FROM read_parquet(?)
-            WHERE id = ?
-            LIMIT 1
-            """,
-            [str(path), player_id],
-        ).fetchone()
-    return _player_from_row(row) if row is not None else None
+        rows = _select_players(connection, "WHERE p.id = ?", [player_id], "LIMIT 1")
+    return rows[0] if rows else None
 
 
 def read_players_page(
@@ -101,17 +131,27 @@ def read_players_page(
             """,
             [str(path), search, search],
         ).fetchone()[0]
-        rows = connection.execute(
-            """
-            SELECT id, name, position, club, league, age, latest_market_value_eur
-            FROM read_parquet(?)
-            WHERE (? IS NULL OR contains(lower(name), lower(?)))
-            ORDER BY id
-            LIMIT ? OFFSET ?
-            """,
-            [str(path), search, search, limit, offset],
-        ).fetchall()
-    return [_player_from_row(row) for row in rows], total
+        items = _select_players(
+            connection,
+            _SEARCH,
+            [search, search],
+            "ORDER BY p.latest_market_value_eur DESC, p.id LIMIT ? OFFSET ?",
+            [limit, offset],
+        )
+    return items, total
+
+
+def read_flag(player_id: int) -> tuple[str, float | None] | None:
+    """Flag and excess growth from the batch predictions table, if it exists."""
+    path = _predictions_path()
+    if not path.is_file():
+        return None
+    with duckdb.connect(":memory:") as connection:
+        row = connection.execute(
+            "SELECT flag, excess_growth FROM read_parquet(?) WHERE player_id = ? LIMIT 1",
+            [str(path), player_id],
+        ).fetchone()
+    return (row[0], row[1]) if row is not None else None
 
 
 def read_valuations(player_id: int) -> list[Valuation]:

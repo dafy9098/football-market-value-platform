@@ -81,13 +81,21 @@ def predict(player_id: int) -> Prediction:
         raise PlayerNotFoundError(player_id)
     predicted = _predict_value(player)
     last = player.latest_market_value_eur
+    rating = repo.read_flag(player.id)
+    if rating is None:  # no batch predictions table yet: fall back to the simple +15% rule
+        flag = "Rising" if predicted >= last * (1 + UNDERVALUED_THRESHOLD) else "Steady"
+        excess_growth = None
+    else:
+        flag, excess_growth = rating
     result = Prediction(
         player_id=player.id,
         player_name=player.name,
         predicted_value_eur=predicted,
         last_known_value_eur=last,
         difference_eur=predicted - last,
-        is_undervalued=predicted >= last * (1 + UNDERVALUED_THRESHOLD),
+        is_undervalued=flag == "Rising",
+        flag=flag,
+        excess_growth=excess_growth,
         predicted_at=datetime.now(UTC),
         model_version=repo.read_metrics().model_name,
     )
