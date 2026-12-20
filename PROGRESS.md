@@ -27,11 +27,11 @@ Do not skip layers.
 ## Layer 2: Business logic (`backend/app/services/`)
 - [x] Player list and details
 - [x] "Undervalued" rule (15% threshold)
-- [ ] Load HistGradientBoosting predictions from the trained model artifact (W2; real-data API smoke test passes locally, CI pending)
+- [ ] Load HistGradientBoosting predictions from the trained model artifact (W2; real-data API and browser prediction pass locally, CI pending)
 - [ ] Add rolling-form features from streaming events (W3)
 
 ## Layer 3: Data access (`backend/app/data_access/`)
-- [ ] Read Gold Parquet tables through DuckDB (W2; real Kaggle data verified locally, CI pending)
+- [ ] Read Gold Parquet tables through DuckDB (W2; live API verified against Kaggle data, CI pending)
 - [ ] Write and read the `predictions` table (W3)
 
 ## Contract
@@ -39,7 +39,7 @@ Do not skip layers.
 - [x] Pagination (`PlayerPage`) and prediction provenance (`predicted_at`, `model_version`) added; tagged `contract-v1`
 
 ## Frontend (`dashboard/`)
-- [ ] Player list, detail, history chart, and metrics page using the API (W1-W2; local build passes, CI pending)
+- [ ] Player list, detail, dated valuation history, automatic prediction, and metrics page (W1-W2; local browser/build checks pass, CI pending)
 - [ ] Prediction stream panel (SSE) and "undervalued" list (W3)
 
 ## Data pipeline (outside the application stack, data population only)
@@ -66,6 +66,8 @@ Do not skip layers.
 ## Notes
 - Source CSVs and generated model/data artifacts are ignored by Git and must not be committed.
 - Kaggle v679 data and the trained model run locally; the backend serves 41,495 players.
+- Local browser demo verified the player profile/history, prediction action, and passing model-vs-persistence metrics.
+- Dashboard polish: full-width history chart, pill-style player navigation, league filter for the loaded roster, aligned/explained validation metrics, player-stats placeholder (no stats data connected), and an emphasized, clearly separated prediction value/change; local browser, lint, and TypeScript checks pass.
 - Accuracy results above use a chronological holdout; remote CI has not yet run on these changes.
 - The dashboard can be built against the frozen API contract before local data is generated.
 - Changing `backend/app/schemas.py` changes the contract. Notify the team.

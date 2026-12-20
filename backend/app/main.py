@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.requests import Request
@@ -9,10 +11,10 @@ from app.services.player_service import ModelUnavailableError
 
 app = FastAPI(title="Football Market Value API", version="0.1.0")
 
-# Izinkan dashboard Next.js lokal memanggil API saat pengembangan.
+# Allow the dashboard to call the API. Set CORS_ORIGINS (comma-separated) in production.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=os.environ.get("CORS_ORIGINS", "http://localhost:3000").split(","),
     allow_methods=["*"],
     allow_headers=["*"],
 )

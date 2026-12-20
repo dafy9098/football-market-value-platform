@@ -85,6 +85,10 @@ Open `http://localhost:3000`. The dashboard uses the API at
 `http://localhost:8000` by default. To use another API URL, set
 `NEXT_PUBLIC_API_URL` before starting or building the dashboard.
 
+Selecting a player loads their profile and automatically requests a prediction.
+The history chart includes a dated value row for every valuation; hover a chart
+point to see its date and value.
+
 ### Artifact locations
 
 The API defaults to `data\gold\` and `data\models\`. Override these paths with:

@@ -76,6 +76,35 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
             if "current_club_domestic_competition_id" in player_columns
             else "'Unknown'"
         )
+        def optional(column: str, expression: str) -> str:
+            return expression if column in player_columns else "NULL"
+
+        profile_expressions = {
+            "image_url": optional(
+                "image_url", "nullif(trim(cast(image_url AS varchar)), '')"
+            ),
+            "height_cm": optional("height_in_cm", "try_cast(height_in_cm AS INTEGER)"),
+            "foot": optional("foot", "nullif(trim(cast(foot AS varchar)), '')"),
+            "citizenship": optional(
+                "country_of_citizenship",
+                "nullif(trim(cast(country_of_citizenship AS varchar)), '')",
+            ),
+            "sub_position": optional(
+                "sub_position", "nullif(trim(cast(sub_position AS varchar)), '')"
+            ),
+            "contract_expires": optional(
+                "contract_expiration_date", "try_cast(contract_expiration_date AS DATE)"
+            ),
+            "peak_value_eur": optional(
+                "highest_market_value_in_eur",
+                "try_cast(highest_market_value_in_eur AS BIGINT)",
+            ),
+        }
+        profile_select = ",\n                ".join(
+            f"{expression} AS {name}" for name, expression in profile_expressions.items()
+        )
+        profile_names = ", ".join(profile_expressions)
+        profile_ranked = ", ".join(f"p.{name}" for name in profile_expressions)
         connection.execute(
             f"""
             CREATE TEMP VIEW silver_players AS
@@ -85,7 +114,8 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
                 coalesce(nullif(trim(cast(position AS varchar)), ''), 'Unknown') AS position,
                 {club_expression} AS club,
                 {league_expression} AS league,
-                try_cast(date_of_birth AS DATE) AS date_of_birth
+                try_cast(date_of_birth AS DATE) AS date_of_birth,
+                {profile_select}
             FROM {players_source}
             WHERE try_cast(player_id AS BIGINT) IS NOT NULL
               AND nullif(trim(cast(name AS varchar)), '') IS NOT NULL
@@ -118,10 +148,11 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
 
         _copy_parquet(
             connection,
-            """
+            f"""
             WITH ranked AS (
                 SELECT
                     p.id, p.name, p.position, p.club, p.league, p.date_of_birth,
+                    {profile_ranked},
                     v.market_value_eur, v.date,
                     row_number() OVER (PARTITION BY p.id ORDER BY v.date DESC) AS rank
                 FROM silver_players p
@@ -132,7 +163,8 @@ def build_gold(input_dir: Path, output_dir: Path) -> None:
                 date_diff('year', date_of_birth, date)
                     - CASE WHEN strftime(date, '%m-%d') < strftime(date_of_birth, '%m-%d')
                            THEN 1 ELSE 0 END AS age,
-                market_value_eur AS latest_market_value_eur
+                market_value_eur AS latest_market_value_eur,
+                {profile_names}
             FROM ranked
             WHERE rank = 1
             """,
