@@ -8,7 +8,22 @@ import duckdb
 
 from app.schemas import Metrics, Player, Prediction, Valuation
 
-_DEFAULT_DATA_ROOT = Path(__file__).resolve().parents[3] / "data"
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+def _find_data_root() -> Path:
+    """Local runs use <repo>/data; a deployed bundle ships backend/deploy_data instead."""
+    local = _BACKEND_DIR.parent / "data"
+    if (local / "gold").is_dir():
+        return local
+    return _BACKEND_DIR / "deploy_data"
+
+
+_DEFAULT_DATA_ROOT = _find_data_root()
+
+
+def default_data_root() -> Path:
+    return _DEFAULT_DATA_ROOT
 _PREDICTIONS: list[Prediction] = []
 
 

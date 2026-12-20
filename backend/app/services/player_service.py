@@ -15,12 +15,7 @@ from app.schemas import Metrics, Player, PlayerDetail, PlayerPage, Prediction
 
 # Pemain dianggap "undervalued" bila prediksi >= 15% di atas nilai terakhir.
 UNDERVALUED_THRESHOLD = 0.15
-_DEFAULT_MODEL_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "data"
-    / "models"
-    / "hist_gradient_boosting.joblib"
-)
+_DEFAULT_MODEL_PATH = repo.default_data_root() / "models" / "hist_gradient_boosting.joblib"
 
 
 class ModelUnavailableError(RuntimeError):
