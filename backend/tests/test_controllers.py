@@ -79,7 +79,7 @@ def test_players_pagination_params():
 
 def test_players_limit_out_of_range_is_rejected():
     assert client.get("/players", params={"limit": 0}).status_code == 422
-    assert client.get("/players", params={"limit": 201}).status_code == 422
+    assert client.get("/players", params={"limit": 501}).status_code == 422
 
 
 def test_missing_gold_data_returns_service_unavailable(monkeypatch, tmp_path):
