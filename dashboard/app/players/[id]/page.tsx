@@ -1,335 +1,251 @@
-"use client"
-
 import Link from "next/link"
-import { useParams } from "next/navigation"
-import { useEffect, useMemo, useState } from "react"
-import { ArrowLeftIcon } from "lucide-react"
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
-import { ChangeValue } from "@/components/change-value"
-import { FlagBadge } from "@/components/flag-badge"
-import { PlayerAvatar } from "@/components/player-avatar"
-import { StatCard } from "@/components/stat-card"
+import { notFound } from "next/navigation"
+import { AddToCompare } from "@/components/add-to-compare"
+import { Avatar } from "@/components/avatar"
+import { ClubHistory } from "@/components/club-history"
+import { SkillRadar } from "@/components/skill-radar"
+import { MatchOutput } from "@/components/match-output"
+import { AgeCurveChart, ValueHistoryChart } from "@/components/charts"
+import { Help } from "@/components/help"
+import { Panel, PanelHead, StateBox, Tile } from "@/components/ui-bits"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/section"
-import {
-  type ChartConfig,
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
-import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  type PlayerDetail,
-  type Prediction,
   dateLabel,
-  euro,
   euroShort,
+  excessPct,
+  getJson,
   leagueName,
-  predict,
-  request,
+  pctLabel,
+  peerGroupLabel,
+  tryJson,
+  type Insights,
+  type Meta,
+  type PlayerDetail,
+  type PlayerProfile,
 } from "@/lib/api"
 
-const DAY = 86_400_000
-// Median time between two valuations in the training data (see docs/DESIGN.md, section 3).
-const TYPICAL_GAP_DAYS = 168
-
-const chartConfig = {
-  value: { label: "Transfermarkt value", color: "var(--chart-1)" },
-  predicted: { label: "Model prediction", color: "var(--chart-3)" },
-} satisfies ChartConfig
-
-export default function PlayerDetailPage() {
-  const params = useParams<{ id: string }>()
-  const playerId = Number(params.id)
-  const [detail, setDetail] = useState<PlayerDetail | null>(null)
-  const [prediction, setPrediction] = useState<Prediction | null>(null)
-  const [error, setError] = useState("")
-
-  useEffect(() => {
-    let active = true
-    request<PlayerDetail>(`/players/${playerId}`)
-      .then((result) => active && setDetail(result))
-      .catch((cause: unknown) => {
-        if (active)
-          setError(
-            cause instanceof Error ? cause.message : "Could not load player."
-          )
-      })
-    predict(playerId)
-      .then((result) => active && setPrediction(result))
-      .catch((cause: unknown) => {
-        if (active)
-          setError(
-            cause instanceof Error ? cause.message : "Prediction failed."
-          )
-      })
-    return () => {
-      active = false
-    }
-  }, [playerId])
-
-  const chartData = useMemo(() => {
-    if (!detail || detail.valuations.length === 0) return []
-    const rows: { t: number; value?: number; predicted?: number }[] =
-      detail.valuations.map((item) => ({
-        t: new Date(`${item.date.slice(0, 10)}T00:00:00Z`).getTime(),
-        value: item.market_value_eur,
-      }))
-    const last = rows[rows.length - 1]
-    if (prediction) {
-      last.predicted = last.value
-      rows.push({
-        t: last.t + TYPICAL_GAP_DAYS * DAY,
-        predicted: prediction.predicted_value_eur,
-      })
-    }
-    return rows
-  }, [detail, prediction])
-
-  if (error && !detail) {
+export default async function PlayerPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const { id } = await params
+  let p: PlayerDetail
+  try {
+    p = await getJson<PlayerDetail>(`/players/${Number(id)}`)
+  } catch (e) {
+    if (e instanceof Error && /ditemukan|not found|404/.test(e.message))
+      notFound()
     return (
-      <div className="flex flex-col gap-3">
-        <Link
-          className="inline-flex items-center gap-1 text-sm hover:underline"
-          href="/"
-        >
-          <ArrowLeftIcon className="size-4" /> All players
-        </Link>
-        <p className="text-sm text-destructive" role="alert">
-          {error}
-        </p>
-      </div>
+      <StateBox title="Could not load this player">
+        The data service did not answer. Reload in a moment.
+      </StateBox>
     )
   }
+  const [insights, meta, profile] = await Promise.all([
+    tryJson<Insights>("/insights"),
+    tryJson<Meta>("/meta"),
+    tryJson<PlayerProfile>(`/players/${p.id}/profile`),
+  ])
 
-  const change = prediction
-    ? prediction.difference_eur / Math.max(prediction.last_known_value_eur, 1)
+  const pct = excessPct(p.excess_growth)
+  const rising = p.flag === "Rising"
+  const lastDate = p.valuations.length
+    ? p.valuations[p.valuations.length - 1].date
     : null
+  const asOf = new Date(meta?.data_as_of ?? lastDate ?? 0).getTime()
+  const band = insights?.age_curve[p.position] ?? insights?.age_curve.All ?? []
+  const dots = p.valuations
+    .filter(
+      (_, i, a) =>
+        a.length <= 24 ||
+        i % Math.ceil(a.length / 24) === 0 ||
+        i === a.length - 1
+    )
+    .map((v) => ({
+      age:
+        Math.round(
+          (p.age -
+            (asOf - new Date(v.date).getTime()) / (365.25 * 86_400_000)) *
+            10
+        ) / 10,
+      value: v.market_value_eur,
+    }))
+    .filter((d) => d.age >= 16 && d.age <= 38)
 
   return (
-    <div className="flex flex-col gap-4">
-      <Link
-        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        href="/"
-      >
-        <ArrowLeftIcon className="size-4" /> All players
+    <div className="flex flex-col gap-5">
+      <Link href="/" className="text-[15px] font-medium underline">
+        Back To Rising Players
       </Link>
 
-      {detail ? (
-        <div className="flex flex-wrap items-center gap-4">
-          <PlayerAvatar
-            className="size-20 text-2xl"
-            name={detail.name}
-            src={detail.image_url}
-          />
-          <div>
-            <h2 className="font-display text-4xl leading-none font-semibold tracking-tight">
-              {detail.name}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {detail.sub_position ?? detail.position} · {detail.club} ·{" "}
-              {leagueName(detail.league)} · {detail.age} years old
-            </p>
-          </div>
-          <FlagBadge flag={prediction?.flag ?? detail.flag} />
+      <header className="flex flex-wrap items-center gap-5 rounded-[20px] bg-panel px-6 py-5">
+        <Avatar name={p.name} src={p.image_url} size={96} />
+        <div className="min-w-0">
+          <h1 className="display text-[52px]">{p.name}</h1>
+          <p className="text-muted">
+            {p.position}, {p.club}, {leagueName(p.league)}, Age {p.age}
+          </p>
         </div>
-      ) : (
-        <Skeleton className="h-20 w-72" />
-      )}
-
-      <div className="grid grid-cols-3 divide-x divide-sidebar-border rounded-md bg-sidebar text-sidebar-foreground">
-        <StatCard
-          tone="scoreboard"
-          label="Latest value"
-          value={detail ? euro(detail.latest_market_value_eur) : "…"}
-        />
-        <StatCard
-          tone="scoreboard"
-          emphasis
-          label="Predicted next value"
-          value={prediction ? euro(prediction.predicted_value_eur) : "…"}
-          note={prediction ? `model: ${prediction.model_version}` : undefined}
-        />
-        <StatCard
-          tone="scoreboard"
-          label="Change"
-          value={<ChangeValue onDark ratio={change} />}
-          note={
-            prediction
-              ? `${prediction.difference_eur >= 0 ? "+" : ""}${euro(prediction.difference_eur)}`
-              : undefined
-          }
-        />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Market value history and prediction</CardTitle>
-          <CardDescription>
-            Solid line: Transfermarkt valuations. Dashed line: the model&apos;s
-            prediction for the next valuation, placed about {TYPICAL_GAP_DAYS}{" "}
-            days ahead (the typical gap between valuations).
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {chartData.length === 0 ? (
-            <Skeleton className="h-64 w-full" />
-          ) : (
-            <ChartContainer className="h-64 w-full" config={chartConfig}>
-              <LineChart
-                data={chartData}
-                margin={{ left: 8, right: 16, top: 8 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  axisLine={false}
-                  dataKey="t"
-                  domain={["dataMin", "dataMax"]}
-                  minTickGap={40}
-                  tickFormatter={(value: number) =>
-                    new Date(value).toLocaleDateString("en", {
-                      month: "short",
-                      year: "2-digit",
-                      timeZone: "UTC",
-                    })
-                  }
-                  tickLine={false}
-                  type="number"
-                />
-                <YAxis
-                  axisLine={false}
-                  tickFormatter={euroShort}
-                  tickLine={false}
-                  width={56}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(value, name) => (
-                        <span className="flex w-full justify-between gap-4">
-                          <span className="text-muted-foreground">
-                            {chartConfig[name as keyof typeof chartConfig]
-                              ?.label ?? name}
-                          </span>
-                          <span className="font-medium tabular-nums">
-                            {euro(Number(value))}
-                          </span>
-                        </span>
-                      )}
-                      labelFormatter={(_, payload) => {
-                        const t = payload?.[0]?.payload?.t
-                        return typeof t === "number"
-                          ? dateLabel(new Date(t).toISOString())
-                          : ""
-                      }}
-                    />
-                  }
-                />
-                <Line
-                  dataKey="value"
-                  dot={{ r: 2 }}
-                  isAnimationActive={false}
-                  stroke="var(--color-value)"
-                  strokeWidth={2}
-                  type="stepAfter"
-                />
-                <Line
-                  connectNulls
-                  dataKey="predicted"
-                  dot={{ r: 3 }}
-                  isAnimationActive={false}
-                  stroke="var(--color-predicted)"
-                  strokeDasharray="5 4"
-                  strokeWidth={2}
-                  type="linear"
-                />
-              </LineChart>
-            </ChartContainer>
+        <div className="ml-auto flex flex-wrap items-center gap-2.5">
+          {p.flag && (
+            <span
+              className={`rounded-full px-[18px] py-2.5 font-semibold ${rising ? "bg-rise" : "bg-tile"}`}
+            >
+              {p.flag}
+            </span>
           )}
-        </CardContent>
-      </Card>
+          <Help
+            label="Why this flag?"
+            title="Why This Flag?"
+            accent
+            align="right"
+          >
+            Rising means the model expects growth beyond at least 85% of peers.
+            Steady means it does not, or the player is outside the rule (value
+            under €500k, or fewer than 20 peers). Players already near the €200m
+            value ceiling rarely flag Rising, because there is little room left
+            to grow.
+          </Help>
+          <AddToCompare id={p.id} />
+        </div>
+      </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {detail ? (
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+      <section className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-5">
+        <Tile label="Value Now">{euroShort(p.latest_market_value_eur)}</Tile>
+        <Tile
+          label="Predicted Next Value"
+          help={
+            <Help
+              label="How is the prediction made?"
+              title="How Is The Prediction Made?"
+              align="right"
+            >
+              A gradient-boosting model predicts the change in log value at the
+              next Transfermarkt valuation (median gap about 168 days), from
+              age, value trend, position, league and last-year playing time.
+            </Help>
+          }
+        >
+          {p.predicted_value_eur != null
+            ? euroShort(p.predicted_value_eur)
+            : "—"}
+        </Tile>
+        {profile?.value_rank && (
+          <Tile
+            label="Value Rank In Peer Group"
+            note={`#${profile.value_rank.rank.toLocaleString("en-GB")} of ${profile.value_rank.peer_size.toLocaleString("en-GB")}, ${peerGroupLabel(profile.value_rank.peer_group)}`}
+            help={
+              <Help
+                label="About value rank"
+                title="About Value Rank"
+                align="right"
+              >
+                Where the latest value sits among peers of the same position,
+                age band and league tier. Rank 1 is the most valuable. A player
+                can rank first here and still not flag Rising, because the flag
+                is about expected growth, not current value.
+              </Help>
+            }
+          >
+            {`Top ${profile.value_rank.top_percent}%`}
+          </Tile>
+        )}
+        <Tile label="Growth Above Peers">
+          <span
+            className={`inline-block rounded-full px-3.5 py-1 text-[36px] ${pct != null && pct > 0 && rising ? "bg-rise" : "bg-tile"}`}
+          >
+            {pctLabel(pct)}
+          </span>
+        </Tile>
+      </section>
+
+      <div className="flex flex-wrap items-start gap-5">
+        <div className="flex min-w-0 flex-[1.4_1_480px] flex-col gap-5">
+          <Panel>
+            <PanelHead
+              title="Value History"
+              help={
+                <Help
+                  label="About valuation dates"
+                  title="About Valuation Dates"
+                  align="right"
+                >
+                  Transfermarkt updates values a few times a year, not daily.
+                  The dashed line ends at the predicted next value, placed about
+                  168 days after the latest one.
+                </Help>
+              }
+            />
+            <ValueHistoryChart
+              valuations={p.valuations}
+              predicted={p.predicted_value_eur}
+              rising={rising}
+            />
+          </Panel>
+          <Panel>
+            <PanelHead
+              title="Age Curve Against Peers"
+              help={
+                <Help
+                  label="How to read the age curve"
+                  title="How To Read The Age Curve"
+                  align="right"
+                >
+                  The grey band shows where the middle half of players in this
+                  position sit at each age. A player above the band is valued
+                  higher than most peers of that age.
+                </Help>
+              }
+            />
+            <AgeCurveChart
+              band={band}
+              dots={dots}
+              label={insights?.age_curve[p.position] ? p.position : "all"}
+            />
+          </Panel>
+        </div>
+
+        <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-5">
+          <section className="rounded-[20px] bg-tile p-3">
+            <div className="flex flex-col gap-2.5 rounded-[14px] bg-panel px-5 py-[18px]">
+              <h2 className="display text-[30px]">
+                Why {rising ? "Rising" : "This Flag"}
+              </h2>
+              <p className="text-[15px] leading-normal">
+                Compared with peers of the same position, age band and league
+                tier, the model expects{" "}
+                {rising
+                  ? "growth that beats at least 85% of them."
+                  : "growth in line with them."}
+              </p>
               {[
-                ["Citizenship", detail.citizenship],
-                ["Position", detail.sub_position ?? detail.position],
-                ["Height", detail.height_cm ? `${detail.height_cm} cm` : null],
-                ["Foot", detail.foot],
+                ["Peer Group", peerGroupLabel(p.peer_group)],
                 [
-                  "Contract until",
-                  detail.contract_expires
-                    ? dateLabel(detail.contract_expires)
-                    : null,
+                  "Peers Compared",
+                  p.peer_size != null ? String(p.peer_size) : "—",
                 ],
                 [
-                  "Peak value",
-                  detail.peak_value_eur ? euro(detail.peak_value_eur) : null,
+                  "Last Valuation",
+                  p.valuations.length
+                    ? dateLabel(p.valuations[p.valuations.length - 1].date)
+                    : "—",
                 ],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="font-medium capitalize">{value ?? "–"}</dd>
+              ].map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex justify-between gap-3 border-t border-[#efefec] pt-2.5 text-[15px]"
+                >
+                  <span className="text-muted">{k}</span>
+                  <span className="text-right font-semibold">{v}</span>
                 </div>
               ))}
-            </dl>
-          ) : (
-            <Skeleton className="h-10 w-full" />
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Valuation history</CardTitle>
-        </CardHeader>
-        <CardContent className="max-h-72 overflow-y-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Date</TableHead>
-                <TableHead className="text-right">Market value</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {detail ? (
-                [...detail.valuations].reverse().map((item, index) => (
-                  <TableRow key={`${item.date}-${index}`}>
-                    <TableCell>{dateLabel(item.date)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {euro(item.market_value_eur)}
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={2}>
-                    <Skeleton className="h-5 w-full" />
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+            </div>
+          </section>
+          {profile?.ratings && <SkillRadar ratings={profile.ratings} />}
+          {profile && <MatchOutput recent={profile.recent} />}
+          {profile && <ClubHistory clubs={profile.clubs} />}
+        </div>
+      </div>
     </div>
   )
 }

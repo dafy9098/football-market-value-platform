@@ -21,6 +21,8 @@ export type Player = {
   predicted_value_eur: number | null
   excess_growth: number | null
   flag: Flag | null
+  peer_group: string | null
+  peer_size: number | null
 }
 
 export type PlayerPage = {
@@ -31,9 +33,198 @@ export type PlayerPage = {
 }
 
 export type Valuation = { date: string; market_value_eur: number }
-
 export type PlayerDetail = Player & { valuations: Valuation[] }
 
+export type ClubSeason = {
+  season: string
+  club: string
+  value_eur: number | null
+  fee_eur: number | null
+  fee_note: string | null
+  games: number
+  minutes: number
+  goals: number
+  assists: number
+}
+
+export type RecentForm = {
+  games: number
+  minutes: number
+  goals: number
+  assists: number
+  goals_per_90: number | null
+  assists_per_90: number | null
+}
+
+export type FcRatings = {
+  pace: number
+  shooting: number
+  passing: number
+  dribbling: number
+  defending: number
+  physical: number
+  overall: number | null
+  matched_by: string
+}
+
+export type ValueRank = {
+  rank: number
+  peer_size: number
+  top_percent: number
+  peer_group: string
+}
+
+export type PlayerProfile = {
+  player_id: number
+  recent: RecentForm | null
+  clubs: ClubSeason[]
+  value_rank: ValueRank | null
+  ratings: FcRatings | null
+}
+
+export type Meta = {
+  data_as_of: string | null
+  players_total: number
+  players_scored: number
+  rising_total: number
+  model_version: string | null
+  source: string
+}
+
+export type AgePoint = {
+  age: number
+  n: number
+  p25: number
+  p50: number
+  p75: number
+  share_up: number
+  share_down: number
+  median_change: number
+}
+
+export type RuleStats = {
+  excess_vs_peers: number
+  share_rose: number
+  share_fell: number
+}
+
+export type Insights = {
+  data_as_of: string | null
+  age_curve: Record<string, AgePoint[]>
+  model: null | {
+    chosen_model: string
+    folds: {
+      fold: string
+      final: boolean
+      n_test: number
+      persistence_mae: number
+      models: Record<
+        string,
+        { mae: number; skill: number; r2_log_change: number }
+      >
+    }[]
+    summary: Record<
+      string,
+      {
+        mean_skill: number
+        worst_skill: number
+        folds_positive: number
+        folds: number
+      }
+    >
+    rising: {
+      fold: string
+      final: boolean
+      rules: Record<string, RuleStats>
+    }[]
+    bootstrap: Record<string, { low: number; high: number }>
+  }
+}
+
+export async function getJson<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    next: { revalidate: 300 },
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new Error(body?.detail ?? `API request failed (${response.status})`)
+  }
+  return response.json() as Promise<T>
+}
+
+/** Like getJson but returns null instead of throwing (optional data). */
+export async function tryJson<T>(path: string): Promise<T | null> {
+  try {
+    return await getJson<T>(path)
+  } catch {
+    return null
+  }
+}
+
+const LEAGUES: Record<string, string> = {
+  BE1: "Belgian Pro League",
+  DK1: "Danish Superliga",
+  ES1: "La Liga",
+  FR1: "Ligue 1",
+  GB1: "Premier League",
+  GR1: "Greek Super League",
+  IT1: "Serie A",
+  L1: "Bundesliga",
+  NL1: "Eredivisie",
+  PO1: "Liga Portugal",
+  RU1: "Russian Premier League",
+  SC1: "Scottish Premiership",
+  TR1: "Turkish Süper Lig",
+  UKR1: "Ukrainian Premier League",
+}
+export const leagueName = (code: string) => LEAGUES[code] ?? code
+export const LEAGUE_CODES = Object.keys(LEAGUES)
+export const POSITIONS = ["Attack", "Midfield", "Defender", "Goalkeeper"]
+
+export function euroShort(value: number): string {
+  const abs = Math.abs(value)
+  if (abs >= 1_000_000)
+    return `€${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}m`
+  if (abs >= 1_000) return `€${Math.round(value / 1_000)}k`
+  return `€${value}`
+}
+
+/** excess_growth is a log difference; show it as a percentage. */
+export function excessPct(excess: number | null): number | null {
+  return excess == null ? null : (Math.exp(excess) - 1) * 100
+}
+
+export function pctLabel(value: number | null, digits = 0): string {
+  if (value == null) return "—"
+  const sign = value > 0 ? "+" : value < 0 ? "−" : ""
+  return `${sign}${Math.abs(value).toFixed(digits)}%`
+}
+
+export function dateLabel(value: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`))
+}
+
+/** "Midfield | <=21 | top5" becomes "Midfield, 21 and under, Top 5 leagues". */
+export function peerGroupLabel(group: string | null): string {
+  if (!group) return "—"
+  return group
+    .split("|")
+    .map((part) => part.trim())
+    .map((part) => {
+      if (part.startsWith("<=")) return `${part.slice(2)} and under`
+      if (/^top5$/i.test(part)) return "Top 5 leagues"
+      if (/^other$/i.test(part)) return "Other leagues"
+      return part.replace(/^(\d+)-(\d+)$/, "$1 to $2")
+    })
+    .join(", ")
+}
+
+// Kept so older components that are not deleted yet still compile.
 export type Prediction = {
   player_id: number
   player_name: string
@@ -73,44 +264,9 @@ export function predict(playerId: number): Promise<Prediction> {
   })
 }
 
-const LEAGUES: Record<string, string> = {
-  BE1: "Belgian Pro League",
-  DK1: "Danish Superliga",
-  ES1: "La Liga",
-  FR1: "Ligue 1",
-  GB1: "Premier League",
-  GR1: "Greek Super League",
-  IT1: "Serie A",
-  L1: "Bundesliga",
-  NL1: "Eredivisie",
-  RU1: "Russian Premier League",
-  SC1: "Scottish Premiership",
-  TR1: "Turkish Süper Lig",
-  UKR1: "Ukrainian Premier League",
-}
-
-export const leagueName = (code: string) => LEAGUES[code] ?? code
-
 const eur = new Intl.NumberFormat("en", {
   style: "currency",
   currency: "EUR",
   maximumFractionDigits: 0,
 })
 export const euro = (value: number) => eur.format(value)
-
-export function euroShort(value: number): string {
-  const abs = Math.abs(value)
-  if (abs >= 1_000_000)
-    return `€${(value / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1)}M`
-  if (abs >= 1_000) return `€${Math.round(value / 1_000)}k`
-  return `€${value}`
-}
-
-export function dateLabel(value: string): string {
-  return new Intl.DateTimeFormat("en", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`))
-}

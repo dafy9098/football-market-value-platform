@@ -1,43 +1,28 @@
-import { GeistMono } from "geist/font/mono"
-import { GeistSans } from "geist/font/sans"
-
-import "@fontsource/barlow-condensed/500.css"
-import "@fontsource/barlow-condensed/600.css"
-import "@fontsource/barlow-condensed/700.css"
-import "./globals.css"
-import { AppShell } from "@/components/app-shell"
-import { ThemeProvider } from "@/components/theme-provider"
-import { TooltipProvider } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import "@fontsource/barlow/400.css";
+import "@fontsource/barlow/500.css";
+import "@fontsource/barlow/600.css";
+import "@fontsource/barlow-condensed/800-italic.css";
+import "./globals.css";
+import { Shell } from "@/components/shell";
+import { tryJson, type Meta } from "@/lib/api";
 
 export const metadata = {
-  title: "Football Market Value",
-  description: "Predicted Transfermarkt market values for football players.",
-}
+  title: "Value Scout",
+  description:
+    "Which football players are about to gain value faster than their peers.",
+};
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
-}: Readonly<{
-  children: React.ReactNode
-}>) {
+}: {
+  children: React.ReactNode;
+}) {
+  const meta = await tryJson<Meta>("/meta");
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn(
-        "antialiased",
-        GeistMono.variable,
-        "font-sans",
-        GeistSans.variable
-      )}
-    >
+    <html lang="en">
       <body>
-        <ThemeProvider forcedTheme="light">
-          <TooltipProvider>
-            <AppShell>{children}</AppShell>
-          </TooltipProvider>
-        </ThemeProvider>
+        <Shell dataAsOf={meta?.data_as_of ?? null}>{children}</Shell>
       </body>
     </html>
-  )
+  );
 }

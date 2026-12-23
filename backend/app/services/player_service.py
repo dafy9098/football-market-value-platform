@@ -11,7 +11,15 @@ from pathlib import Path
 import joblib
 
 from app.data_access import player_repository as repo
-from app.schemas import Metrics, Player, PlayerDetail, PlayerPage, Prediction
+from app.schemas import (
+    Meta,
+    Metrics,
+    Player,
+    PlayerDetail,
+    PlayerPage,
+    PlayerProfile,
+    Prediction,
+)
 
 # Pemain dianggap "undervalued" bila prediksi >= 15% di atas nilai terakhir.
 UNDERVALUED_THRESHOLD = 0.15
@@ -29,10 +37,42 @@ def list_players(search: str | None = None) -> list[Player]:
     return repo.read_players(search)
 
 def list_players_page(
-    search: str | None = None, limit: int = 50, offset: int = 0
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    *,
+    flag: str | None = None,
+    position: str | None = None,
+    league: str | None = None,
+    age_min: int | None = None,
+    age_max: int | None = None,
+    sort: str = "value",
 ) -> PlayerPage:
-    items, total = repo.read_players_page(search, limit, offset)
+    items, total = repo.read_players_page(
+        search, limit, offset, flag=flag, position=position, league=league,
+        age_min=age_min, age_max=age_max, sort=sort,
+    )
     return PlayerPage(items=items, total=total, limit=limit, offset=offset)
+
+
+def get_meta() -> Meta:
+    return repo.read_meta()
+
+
+def get_insights() -> dict:
+    return repo.read_insights()
+
+def get_player_profile(player_id: int) -> PlayerProfile:
+    if repo.read_player(player_id) is None:
+        raise PlayerNotFoundError(player_id)
+    return PlayerProfile(
+        player_id=player_id,
+        recent=repo.read_recent_form(player_id),
+        clubs=repo.read_club_seasons(player_id),
+        value_rank=repo.read_value_rank(player_id),
+        ratings=repo.read_fc_ratings(player_id),
+    )
+
 
 def get_player_detail(player_id: int) -> PlayerDetail:
     player = repo.read_player(player_id)
