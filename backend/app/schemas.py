@@ -32,6 +32,10 @@ class Player(BaseModel):
         default=None, description="predicted log growth minus the peer-group median"
     )
     flag: Literal["Rising", "Steady"] | None = None
+    # contract v3: peer group used for the flag (null without batch predictions)
+    peer_group: str | None = None
+    peer_size: int | None = None
+
 
 class PlayerPage(BaseModel):
     items: list[Player]
@@ -77,3 +81,67 @@ class Metrics(BaseModel):
     error_by_season: dict[str, float]
     persistence_baseline: MetricBaseline | None = None
     beats_persistence: bool | None = None
+
+
+class Meta(BaseModel):
+    """contract v3: what the data is and how fresh it is."""
+
+    data_as_of: date | None = Field(default=None, description="latest valuation date in the data")
+    players_total: int
+    players_scored: int = Field(description="players with a batch prediction")
+    rising_total: int
+    model_version: str | None = None
+    source: str = "Transfermarkt valuations via Kaggle davidcariboo/player-scores (CC0)"
+
+
+class ClubSeason(BaseModel):
+    """contract v4: one season at one club (from appearances, valuations and transfers)."""
+
+    season: str = Field(description="e.g. 2023/24, seasons run July to June")
+    club: str
+    value_eur: int | None = Field(default=None, description="valuation closest to season end")
+    fee_eur: int | None = None
+    fee_note: str | None = Field(
+        default=None, description="Free or loan, Undisclosed, or null when no transfer is recorded"
+    )
+    games: int
+    minutes: int
+    goals: int
+    assists: int
+
+
+class RecentForm(BaseModel):
+    """Match output over the 365 days before the data date."""
+
+    games: int
+    minutes: int
+    goals: int
+    assists: int
+    goals_per_90: float | None = Field(default=None, description="null under 450 minutes")
+    assists_per_90: float | None = Field(default=None, description="null under 450 minutes")
+
+
+class FcRatings(BaseModel):
+    pace: int
+    shooting: int
+    passing: int
+    dribbling: int
+    defending: int
+    physical: int
+    overall: int | None = None
+    matched_by: str = Field(description="link rule: name+dob, name+club or name+age")
+
+
+class ValueRank(BaseModel):
+    rank: int = Field(description="1 is the most valuable in the peer group")
+    peer_size: int
+    top_percent: int = Field(description="smallest whole percent the player is in the top of")
+    peer_group: str
+
+
+class PlayerProfile(BaseModel):
+    player_id: int
+    recent: RecentForm | None = None
+    clubs: list[ClubSeason] = Field(description="newest season first")
+    value_rank: ValueRank | None = Field(default=None, description="latest value among peers")
+    ratings: FcRatings | None = Field(default=None, description="FC 26 game ratings, optional")

@@ -31,6 +31,47 @@ def _age_band(age: pd.Series) -> pd.Series:
     return bands.astype(str)
 
 
+def apply_peer_flags(frame: pd.DataFrame, model_version: str) -> pd.DataFrame:
+    """Add peer statistics and the Rising flag; return the predictions table.
+
+    `frame` needs: player_id, position, league, age, as_of_date, last_value,
+    predicted_value (EUR) and log_growth (log1p(predicted) - log1p(last_value)).
+    """
+    frame["age_band"] = _age_band(frame["age"])
+    frame["league_tier"] = np.where(frame["league"].isin(TOP_LEAGUES), "top5", "other")
+    keys = ["position", "age_band", "league_tier"]
+    frame["peer_group"] = frame[keys].agg(" | ".join, axis=1)
+
+    # Peers are active players only: a valuation in the last 18 months of the data.
+    reference = pd.to_datetime(frame["as_of_date"]).max()
+    age_days = (reference - pd.to_datetime(frame["as_of_date"])).dt.days
+    frame["active"] = age_days <= MAX_STALENESS_DAYS
+    active = frame[frame["active"]]
+    grouped = active.groupby(keys)["log_growth"]
+    frame["peer_size"] = 0
+    frame["excess_growth"] = np.nan
+    frame["peer_percentile"] = np.nan
+    frame.loc[active.index, "peer_size"] = grouped.transform("size")
+    frame.loc[active.index, "excess_growth"] = active["log_growth"] - grouped.transform("median")
+    frame.loc[active.index, "peer_percentile"] = grouped.rank(pct=True)
+
+    eligible = (
+        frame["active"]
+        & (frame["last_value"] >= MIN_VALUE_EUR)
+        & (frame["peer_size"] >= 20)
+        & (frame["predicted_value"] > frame["last_value"])
+    )
+    is_rising = eligible & (frame["peer_percentile"] >= RISING_PERCENTILE)
+    frame["flag"] = np.where(is_rising, "Rising", "Steady")
+
+    frame["model_version"] = model_version
+    columns = ["player_id", "as_of_date", "last_value", "predicted_value", "excess_growth",
+               "flag", "peer_group", "peer_size", "model_version"]
+    return frame[columns].rename(
+        columns={"last_value": "last_value_eur", "predicted_value": "predicted_value_eur"}
+    )
+
+
 def score(
     gold_dir: Path, model_dir: Path, model_file: str, out_path: Path
 ) -> pd.DataFrame:
@@ -75,40 +116,8 @@ def score(
     frame["predicted_value"] = predicted
     frame["log_growth"] = np.log1p(predicted) - log_value
 
-    frame["age_band"] = _age_band(frame["age"])
-    frame["league_tier"] = np.where(frame["league"].isin(TOP_LEAGUES), "top5", "other")
-    keys = ["position", "age_band", "league_tier"]
-    frame["peer_group"] = frame[keys].agg(" | ".join, axis=1)
-
-    # Peers are active players only: a valuation in the last 18 months of the data.
-    reference = pd.to_datetime(frame["as_of_date"]).max()
-    age_days = (reference - pd.to_datetime(frame["as_of_date"])).dt.days
-    frame["active"] = age_days <= MAX_STALENESS_DAYS
-    active = frame[frame["active"]]
-    grouped = active.groupby(keys)["log_growth"]
-    frame["peer_size"] = 0
-    frame["excess_growth"] = np.nan
-    frame["peer_percentile"] = np.nan
-    frame.loc[active.index, "peer_size"] = grouped.transform("size")
-    frame.loc[active.index, "excess_growth"] = active["log_growth"] - grouped.transform("median")
-    frame.loc[active.index, "peer_percentile"] = grouped.rank(pct=True)
-
-    eligible = (
-        frame["active"]
-        & (frame["last_value"] >= MIN_VALUE_EUR)
-        & (frame["peer_size"] >= 20)
-        & (frame["predicted_value"] > frame["last_value"])
-    )
-    is_rising = eligible & (frame["peer_percentile"] >= RISING_PERCENTILE)
-    frame["flag"] = np.where(is_rising, "Rising", "Steady")
-
     metrics = json.loads((model_dir / "metrics.json").read_text(encoding="utf-8"))
-    frame["model_version"] = metrics["model_name"]
-    columns = ["player_id", "as_of_date", "last_value", "predicted_value", "excess_growth",
-               "flag", "peer_group", "peer_size", "model_version"]
-    result = frame[columns].rename(
-        columns={"last_value": "last_value_eur", "predicted_value": "predicted_value_eur"}
-    )
+    result = apply_peer_flags(frame, metrics["model_name"])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     result.to_parquet(out_path, index=False)
     return result

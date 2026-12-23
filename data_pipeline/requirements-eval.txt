@@ -1,0 +1,10 @@
+# Extra packages only for the model comparison (not needed by the API or the dashboard).
+pandas>=2.2
+pyarrow>=15
+duckdb>=1.2
+scikit-learn>=1.8,<1.9
+xgboost>=2.1
+lightgbm>=4.5
+matplotlib>=3.8
+# Spark job only (needs Java 17 on the machine):
+pyspark>=3.5
