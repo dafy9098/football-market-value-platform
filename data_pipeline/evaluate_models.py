@@ -120,9 +120,10 @@ def make_models(
 ) -> dict[str, tuple[callable, int | None, bool]]:
     """name -> (factory, max_train_rows, uses_extra_features)."""
     cap_slow = 40_000 if quick else 150_000
-    num = lambda model: make_pipeline(
-        SimpleImputer(strategy="median"), StandardScaler(), model
-    )
+
+    def num(model):
+        return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), model)
+
     registry: dict[str, tuple[callable, int | None, bool]] = {}
     for suffix, extra in (("", False), ("+extra", True)):
         registry[f"hgb{suffix}"] = (

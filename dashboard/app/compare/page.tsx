@@ -1,6 +1,12 @@
 import Link from "next/link"
 import { Avatar } from "@/components/avatar"
 import { MultiLineChart } from "@/components/charts"
+import {
+  CompareAttributes,
+  CompareRadar,
+  HeadToHead,
+  type Side,
+} from "@/components/compare-panels"
 import { ComparePicker } from "@/components/compare-picker"
 import { Help } from "@/components/help"
 import { Panel, PanelHead, StateBox } from "@/components/ui-bits"
@@ -35,6 +41,11 @@ export default async function Compare({
   const profiles = await Promise.all(
     players.map((p) => tryJson<PlayerProfile>(`/players/${p.id}/profile`))
   )
+  const sides: Side[] = players.map((player, i) => ({
+    player,
+    profile: profiles[i],
+    color: COLORS[i],
+  }))
   const rates = profiles.map((f) => f?.recent ?? null)
   const hasRates = rates.some((r) => r?.goals_per_90 != null)
   const topRate = Math.max(
@@ -52,8 +63,8 @@ export default async function Compare({
           accent
         >
           Pick up to three players. Cards show the same facts side by side, and
-          the chart overlays their valuation history. Add players from search
-          here, or with Add To Compare on a player page.
+          the panels below compare value, recent output and EA FC 26 ratings.
+          Add players from search here, or with Add To Compare on a player page.
         </Help>
         <div className="ml-auto">
           <ComparePicker ids={players.map((p) => p.id)} />
@@ -159,6 +170,9 @@ export default async function Compare({
             />
           </Panel>
 
+          <HeadToHead sides={sides} />
+          <CompareRadar sides={sides} />
+
           {hasRates && (
             <Panel>
               <PanelHead
@@ -225,6 +239,8 @@ export default async function Compare({
               </div>
             </Panel>
           )}
+
+          <CompareAttributes sides={sides} />
         </>
       )}
     </div>

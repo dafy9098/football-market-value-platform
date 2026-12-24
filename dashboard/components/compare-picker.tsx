@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { API_URL, euroShort, type PlayerPage } from "@/lib/api"
+import { euroShort, type PlayerPage } from "@/lib/api"
 
 const KEY = "value-scout-compare"
 
@@ -24,9 +24,7 @@ export function ComparePicker({ ids }: { ids: number[] }) {
     if (q.trim().length < 2) return
     const t = setTimeout(async () => {
       try {
-        const r = await fetch(
-          `${API_URL}/players?search=${encodeURIComponent(q)}&limit=6`
-        )
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q.trim())}`)
         if (!r.ok) throw new Error()
         setHits((await r.json()).items)
         setFailed(false)
@@ -38,7 +36,8 @@ export function ComparePicker({ ids }: { ids: number[] }) {
   }, [q])
 
   const full = ids.length >= 3
-  const shown = q.trim().length >= 2 ? hits : []
+  const typing = q.trim().length >= 2
+  const shown = typing && !failed ? hits : []
   return (
     <div className="relative min-w-[290px]">
       <label className="sr-only" htmlFor="cmp-search">
@@ -48,14 +47,12 @@ export function ComparePicker({ ids }: { ids: number[] }) {
         id="cmp-search"
         type="search"
         disabled={full}
-        placeholder={
-          full ? "Three players maximum" : "Add a player (up to 3)"
-        }
+        placeholder={full ? "Three players maximum" : "Add a player (up to 3)"}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         className="min-h-11 w-full rounded-xl border-[1.5px] border-hair bg-panel px-4 text-[15px] disabled:cursor-not-allowed"
       />
-      {(shown.length > 0 || failed) && (
+      {(shown.length > 0 || (typing && failed)) && (
         <ul className="absolute right-0 z-20 mt-1 w-full min-w-[280px] overflow-hidden rounded-2xl border-2 border-ink bg-panel">
           {failed && (
             <li className="px-4 py-3 text-sm text-muted">
