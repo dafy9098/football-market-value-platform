@@ -206,9 +206,9 @@ export default async function PlayerPage({
               label={insights?.age_curve[p.position] ? p.position : "all"}
             />
           </Panel>
-          {profile?.ratings && (
-            <AttributeBreakdown groups={profile.ratings.attributes} />
-          )}
+          {/* With game ratings the right column is long, so match data moves here. */}
+          {profile?.ratings && <MatchOutput recent={profile.recent} wide />}
+          {profile?.ratings && <ClubHistory clubs={profile.clubs} wide />}
         </div>
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-5">
@@ -249,10 +249,16 @@ export default async function PlayerPage({
           </section>
           {profile?.ratings && <SkillRadar ratings={profile.ratings} />}
           {profile?.ratings && <PlayStyle ratings={profile.ratings} />}
-          {profile && <MatchOutput recent={profile.recent} />}
-          {profile && <ClubHistory clubs={profile.clubs} />}
+          {profile && !profile.ratings && (
+            <MatchOutput recent={profile.recent} />
+          )}
+          {profile && !profile.ratings && <ClubHistory clubs={profile.clubs} />}
         </div>
       </div>
+
+      {profile?.ratings && (
+        <AttributeBreakdown groups={profile.ratings.attributes} />
+      )}
     </div>
   )
 }

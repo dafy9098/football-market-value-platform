@@ -17,7 +17,7 @@ export function AttributeBreakdown({ groups }: { groups: AttributeGroup[] }) {
           </Help>
         }
       />
-      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
         {groups.map((g) => {
           const best = Math.max(...g.items.map((i) => i.value))
           return (
