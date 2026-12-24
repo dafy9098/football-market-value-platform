@@ -1,7 +1,6 @@
 "use client"
 
 import {
-  useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
@@ -45,7 +44,8 @@ function Legend({
                 y1="6"
                 y2="6"
                 stroke={i.color ?? "var(--ink)"}
-                strokeWidth="3"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray={i.kind === "dash" ? "5 4" : undefined}
               />
             )}
@@ -181,7 +181,8 @@ export function ValueHistoryChart({
             d={path}
             fill="none"
             stroke="var(--ink)"
-            strokeWidth="3"
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
             strokeLinejoin="round"
           />
           {predicted != null && (
@@ -189,20 +190,21 @@ export function ValueHistoryChart({
               <path
                 d={`M${x(last.t)} ${y(last.v)} L${x(predT)} ${y(predicted)}`}
                 stroke="var(--ink)"
-                strokeWidth="3"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="7 6"
               />
               <circle
                 cx={x(predT)}
                 cy={y(predicted)}
-                r="9"
+                r="6.5"
                 fill={rising ? "var(--rise)" : "var(--tile)"}
                 stroke="var(--ink)"
-                strokeWidth="2.5"
+                strokeWidth="2"
               />
             </>
           )}
-          <circle cx={x(last.t)} cy={y(last.v)} r="5" fill="var(--ink)" />
+          <circle cx={x(last.t)} cy={y(last.v)} r="4" fill="var(--ink)" />
           <text x="10" y={H - 6} fontSize="13" fill="var(--muted)">
             {first}
           </text>
@@ -311,7 +313,13 @@ export function AgeCurveChart({
             d={`M${top.join(" L")} L${bottom.join(" L")} Z`}
             fill="var(--tile)"
           />
-          <path d={mid} fill="none" stroke="var(--muted)" strokeWidth="2.5" />
+          <path
+            d={mid}
+            fill="none"
+            stroke="var(--muted)"
+            strokeWidth="2"
+            vectorEffect="non-scaling-stroke"
+          />
           {dots.map((d, i) => (
             <circle
               key={i}
@@ -409,6 +417,15 @@ export function MultiLineChart({
   const years: number[] = []
   for (let yr = y0 + 1; yr <= y1; yr += step) years.push(yr)
   const tt = scrub.idx != null ? times[scrub.idx] : null
+  // End labels sit at their line and only move down when they would overlap.
+  const labelY: number[] = []
+  let floor = -Infinity
+  series
+    .map((s, i) => ({ i, at: y(s.points[s.points.length - 1]?.v ?? 0) + 4 }))
+    .sort((a, b) => a.at - b.at || a.i - b.i)
+    .forEach(({ i, at }) => {
+      floor = labelY[i] = Math.max(at, floor + 13)
+    })
   const valueAt = (s: (typeof series)[number], t: number) => {
     const p = [...s.points].reverse().find((q) => q.t <= t)
     return p ? p.v : null
@@ -459,6 +476,7 @@ export function MultiLineChart({
           ))}
           {series.map((s, idx) => {
             const last = s.points[s.points.length - 1]
+            if (!last) return null
             return (
               <g key={s.name}>
                 <path
@@ -470,14 +488,15 @@ export function MultiLineChart({
                     .join(" ")}
                   fill="none"
                   stroke={s.color}
-                  strokeWidth="3"
+                  strokeWidth="2"
+                  vectorEffect="non-scaling-stroke"
                   strokeLinejoin="round"
                   strokeLinecap="round"
                 />
-                <circle cx={x(last.t)} cy={y(last.v)} r="5" fill={s.color} />
+                <circle cx={x(last.t)} cy={y(last.v)} r="4" fill={s.color} />
                 <text
                   x={x(last.t) + 9}
-                  y={y(last.v) + 4 + idx * 13}
+                  y={labelY[idx]}
                   fontSize="11"
                   fontWeight="600"
                   fill="var(--ink)"
@@ -504,7 +523,7 @@ export function MultiLineChart({
                     key={s.name}
                     cx={x(tt)}
                     cy={y(v)}
-                    r="5.5"
+                    r="4.5"
                     fill={s.color}
                     stroke="#fff"
                     strokeWidth="2"

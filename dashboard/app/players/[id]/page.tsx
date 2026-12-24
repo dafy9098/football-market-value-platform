@@ -3,6 +3,8 @@ import { notFound } from "next/navigation"
 import { AddToCompare } from "@/components/add-to-compare"
 import { Avatar } from "@/components/avatar"
 import { ClubHistory } from "@/components/club-history"
+import { AttributeBreakdown } from "@/components/attribute-breakdown"
+import { PlayStyle } from "@/components/play-style"
 import { SkillRadar } from "@/components/skill-radar"
 import { MatchOutput } from "@/components/match-output"
 import { AgeCurveChart, ValueHistoryChart } from "@/components/charts"
@@ -203,6 +205,9 @@ export default async function PlayerPage({
               label={insights?.age_curve[p.position] ? p.position : "all"}
             />
           </Panel>
+          {profile?.ratings && (
+            <AttributeBreakdown groups={profile.ratings.attributes} />
+          )}
         </div>
 
         <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-5">
@@ -242,6 +247,7 @@ export default async function PlayerPage({
             </div>
           </section>
           {profile?.ratings && <SkillRadar ratings={profile.ratings} />}
+          {profile?.ratings && <PlayStyle ratings={profile.ratings} />}
           {profile && <MatchOutput recent={profile.recent} />}
           {profile && <ClubHistory clubs={profile.clubs} />}
         </div>

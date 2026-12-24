@@ -56,6 +56,11 @@ export type RecentForm = {
   assists_per_90: number | null
 }
 
+export type AttributeGroup = {
+  group: string
+  items: { name: string; value: number }[]
+}
+
 export type FcRatings = {
   pace: number
   shooting: number
@@ -65,6 +70,14 @@ export type FcRatings = {
   physical: number
   overall: number | null
   matched_by: string
+  potential: number | null
+  skill_moves: number | null
+  weak_foot: number | null
+  preferred_foot: string | null
+  work_rate: string | null
+  positions: string[]
+  traits: string[]
+  attributes: AttributeGroup[]
 }
 
 export type ValueRank = {
