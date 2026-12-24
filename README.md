@@ -1,28 +1,45 @@
-# Football Player Market Value Platform
+# Value Scout: Football Player Market Value Platform
 
-A football market-value prediction project built around a local Bronze/Silver/Gold
-data pipeline, a DuckDB-backed FastAPI service, and a Next.js dashboard.
-
-Project status and outstanding work are tracked in [PROGRESS.md](./PROGRESS.md).
-The four-week delivery plan is in [SPRINTS.md](./SPRINTS.md).
+Value Scout predicts each football player's next Transfermarkt valuation and flags
+**Rising** players: those expected to grow faster than their peers. It is a batch
+Bronze/Silver/Gold Parquet pipeline, a DuckDB-backed FastAPI service and a Next.js
+dashboard, built for the Big Data Analysis course at ITS.
 
 ## Architecture
 
 ```text
-Kaggle CSVs
-   |
-   v
-Bronze -> Silver -> Gold Parquet tables
-                         |
-                         v
-Dashboard -> FastAPI -> DuckDB
-             HTTP / SSE
+Kaggle CSVs -> Bronze -> Silver -> Gold (Parquet, DuckDB)
+                                    |
+              features -> HistGradientBoosting -> predictions + Rising flag
+                                    |
+Dashboard (Next.js) <- HTTP/JSON <- FastAPI: controller -> service -> data access
 ```
 
-The batch pipeline prepares Parquet tables and a prediction model. The API reads
-the Gold tables and model artifacts; it does not write to the lakehouse. Streaming
-with Redpanda and Spark Structured Streaming is planned work, not part of the
-current local MVP.
+Predictions are computed once in batch and stored; the API only reads finished tables.
+EA FC 26 game ratings are matched to players for display and never reach the model.
+
+## Results
+
+The score is skill: how much smaller the log error is than with persistence, the guess
+that a value does not change.
+
+| Test | log-MAE model | log-MAE persistence | Skill |
+|---|---|---|---|
+| Walk-forward 2018 to 2024, mean of 7 years | 0.2399 | 0.2500 | +4.1% (lowest +1.4%) |
+| Final test 2025 to 2026 | 0.2105 | 0.2291 | +8.1% |
+
+492 of 41,495 scored players are Rising (1.2%). In the walk-forward backtest, Rising
+players grew 21.5% more than their peers, against 20.0% for a simple momentum rule.
+Full tables: [`docs/model-comparison`](./docs/model-comparison) (squared error) and
+[`docs/model-comparison-mae`](./docs/model-comparison-mae) (absolute error, deployed).
+
+## Known limits
+
+- The final test was seen while choosing the model, so +8.1% may be slightly optimistic.
+- Rising measures room to grow against peers. It is not a quality ranking.
+- LightGBM and XGBoost score up to 0.5 points higher on the final test.
+- The data fits on one machine and the pipeline is batch only. Streaming is not built.
+- EA FC 26 ratings cover 65% of Rising players.
 
 ## Prerequisites
 
@@ -40,24 +57,31 @@ python -m venv backend\.venv
 python -m pip install -r backend\requirements-dev.txt
 ```
 
-### Download data and build model artifacts
-
-The downloader fetches only `players.csv` and `player_valuations.csv` from Kaggle
-dataset version 679. It does not download the full archive.
+### Build the data and the model
 
 ```powershell
-python data_pipeline\download_kaggle.py
+python -m pip install -r data_pipeline\requirements-eval.txt
+python data_pipeline\download_kaggle.py --extras
 python data_pipeline\build_gold.py --input-dir data\raw --output-dir data
-python data_pipeline\train_model.py --gold-dir data\gold --model-dir data\models
+python data_pipeline\build_features_v2.py
+python data_pipeline\train_model_v2.py
+python data_pipeline\score_players_v2.py
+python data_pipeline\build_insights.py
+python data_pipeline\build_player_profiles.py
 ```
 
-This creates Bronze, Silver, and Gold Parquet files, a HistGradientBoosting model,
-and `metrics.json` under `data\`. The entire `data\` directory is ignored by Git;
-do not force-add the source CSVs or generated artifacts.
+EA FC 26 ratings are optional:
 
-The current chronological holdout for dataset version 679 reports log-MAE 0.2357
-versus 0.2373 for persistence, and R² 0.9478 versus 0.9335. The generated
-`metrics.json` contains the holdout date, per-season errors, and baseline comparison.
+```powershell
+python data_pipeline\download_kaggle.py --fc26
+python data_pipeline\build_fc_ratings.py --fc-csv data\raw\fc26\<file>.csv
+```
+
+To repeat the model comparison (slow), run `evaluate_models.py`. `spark_mllib_eval.py` is an optional Spark MLlib counterpart; it
+needs Java 17 and its results are not part of this repository.
+
+Everything under `data\` is ignored by Git. To update the live site, copy the finished
+Gold files to `backend\deploy_data\gold\`; see [docs/DEPLOY.md](./docs/DEPLOY.md).
 
 ### Start the API
 
@@ -85,10 +109,6 @@ Open `http://localhost:3000`. The dashboard uses the API at
 `http://localhost:8000` by default. To use another API URL, set
 `NEXT_PUBLIC_API_URL` before starting or building the dashboard.
 
-Selecting a player loads their profile and automatically requests a prediction.
-The history chart includes a dated value row for every valuation; hover a chart
-point to see its date and value.
-
 ### Artifact locations
 
 The API defaults to `data\gold\` and `data\models\`. Override these paths with:
@@ -98,7 +118,7 @@ The API defaults to `data\gold\` and `data\models\`. Override these paths with:
 - `FOOTBALL_METRICS_PATH`: model evaluation JSON file
 
 If a required artifact is missing, the API responds with HTTP 503 rather than
-returning fabricated sample data.
+returning fabricated sample data. `player_ratings.parquet` is optional.
 
 ## Tests and checks
 
@@ -129,16 +149,21 @@ dashboard checks on pull requests.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | Health check |
-| `GET` | `/players?search=&limit=&offset=` | Search and paginate players |
-| `GET` | `/players/{id}` | Player profile and valuation history |
+| `GET` | `/players` | Search, filter, sort and paginate players |
+| `GET` | `/players/{id}` | Player details and valuation history |
+| `GET` | `/players/{id}/profile` | Club history, recent form, peer rank, EA FC 26 ratings |
+| `GET` | `/insights` | Age curve and model evaluation |
+| `GET` | `/meta` | Data date and filter options |
 | `POST` | `/predict` | Predict a player's next market value |
 | `GET` | `/metrics` | Model and persistence-baseline metrics |
 | `GET` | `/stream/predictions` | Server-sent events for recent API predictions |
 
-The SSE endpoint is an application-level slice; the Redpanda/Spark streaming
-pipeline is still planned.
+`/predict`, `/metrics` and `/stream/predictions` come from the first version and are not
+used by the dashboard.
 
 ## Development workflow
+
+The original plan is in [SPRINTS.md](./SPRINTS.md) and [PROGRESS.md](./PROGRESS.md).
 
 - Keep `main` demo-ready; use short-lived `feat/<topic>` or `fix/<topic>` branches.
 - Open a pull request into `main`; wait for CI and a teammate review before merging.

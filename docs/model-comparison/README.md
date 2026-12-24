@@ -12,7 +12,5 @@ python data_pipeline/evaluate_models.py               # full run
 python data_pipeline/spark_mllib_eval.py              # needs Java 17+, optional
 ```
 
-Send back the whole `docs/model-comparison/` folder (CSV files and `summary.md`).
-
 Protocol: expanding window, retrained per fold; test years 2018-2024; 2025-2026 is a final
-test that is never used to choose anything. Skill = 1 - log-MAE / persistence log-MAE.
+test. It was seen while the final model was chosen, so read it as slightly optimistic. Skill = 1 - log-MAE / persistence log-MAE.
