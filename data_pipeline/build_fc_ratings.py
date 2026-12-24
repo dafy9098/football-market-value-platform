@@ -9,6 +9,10 @@ disambiguator, tried from strongest to weakest:
 A match is kept only when the key is unique on BOTH sides, so ambiguous names stay unmatched
 instead of getting someone else's ratings. Display only; the model does not use these.
 
+Besides the six face ratings it keeps, when the columns exist: potential, skill moves, weak foot,
+preferred foot, work rate, positions, traits and the detailed attributes (finishing, vision,
+stamina, ...), which the dashboard shows as Play Style and Attribute Breakdown.
+
 Usage:
   python data_pipeline/build_fc_ratings.py --fc-csv path/to/fc26.csv [--fc-date 2025-09-26]
 Writes data/gold/player_ratings.parquet and prints the match rate and which columns it used.
@@ -33,6 +37,68 @@ RATING_COLS = {
     "defending": ["defending", "def", "defending_total"],
     "physical": ["physical", "physic", "phy", "physicality", "physical_total"],
     "overall": ["overall", "ovr", "overall_rating"],
+}
+# Detailed attributes: group -> [(label, candidate column names, compared without _ or spaces)].
+ATTRIBUTES: dict[str, list[tuple[str, list[str]]]] = {
+    "Attacking": [
+        ("Crossing", ["attackingcrossing", "crossing"]),
+        ("Finishing", ["attackingfinishing", "finishing"]),
+        ("Heading Accuracy", ["attackingheadingaccuracy", "headingaccuracy"]),
+        ("Short Passing", ["attackingshortpassing", "shortpassing"]),
+        ("Volleys", ["attackingvolleys", "volleys"]),
+    ],
+    "Skill": [
+        ("Dribbling", ["skilldribbling"]),
+        ("Curve", ["skillcurve", "curve"]),
+        ("Free Kick Accuracy", ["skillfkaccuracy", "fkaccuracy", "freekickaccuracy"]),
+        ("Long Passing", ["skilllongpassing", "longpassing"]),
+        ("Ball Control", ["skillballcontrol", "ballcontrol"]),
+    ],
+    "Movement": [
+        ("Acceleration", ["movementacceleration", "acceleration"]),
+        ("Sprint Speed", ["movementsprintspeed", "sprintspeed"]),
+        ("Agility", ["movementagility", "agility"]),
+        ("Reactions", ["movementreactions", "reactions"]),
+        ("Balance", ["movementbalance", "balance"]),
+    ],
+    "Power": [
+        ("Shot Power", ["powershotpower", "shotpower"]),
+        ("Jumping", ["powerjumping", "jumping"]),
+        ("Stamina", ["powerstamina", "stamina"]),
+        ("Strength", ["powerstrength", "strength"]),
+        ("Long Shots", ["powerlongshots", "longshots"]),
+    ],
+    "Mentality": [
+        ("Aggression", ["mentalityaggression", "aggression"]),
+        ("Interceptions", ["mentalityinterceptions", "interceptions"]),
+        ("Positioning", ["mentalitypositioning", "attackingpositioning", "positioning"]),
+        ("Vision", ["mentalityvision", "vision"]),
+        ("Penalties", ["mentalitypenalties", "penalties"]),
+        ("Composure", ["mentalitycomposure", "composure"]),
+    ],
+    "Defending": [
+        ("Marking", ["defendingmarkingawareness", "defendingmarking", "marking"]),
+        ("Standing Tackle", ["defendingstandingtackle", "standingtackle"]),
+        ("Sliding Tackle", ["defendingslidingtackle", "slidingtackle"]),
+    ],
+    "Goalkeeping": [
+        ("Diving", ["goalkeepingdiving", "gkdiving"]),
+        ("Handling", ["goalkeepinghandling", "gkhandling"]),
+        ("Kicking", ["goalkeepingkicking", "gkkicking"]),
+        ("Positioning", ["goalkeepingpositioning", "gkpositioning"]),
+        ("Reflexes", ["goalkeepingreflexes", "gkreflexes"]),
+    ],
+}
+NUMBER_DETAILS = {
+    "potential": ["potential", "pot"],
+    "skill_moves": ["skillmoves"],
+    "weak_foot": ["weakfoot", "weakfootability"],
+}
+TEXT_DETAILS = {
+    "preferred_foot": ["preferredfoot", "foot"],
+    "work_rate": ["workrate", "workrates"],
+    "positions": ["playerpositions", "positions", "position"],
+    "traits": ["playertraits", "traits", "playertags"],
 }
 CLUB_STOP = {"fc", "cf", "afc", "sc", "ac", "as", "ss", "us", "sk", "bk", "the", "de", "club"}
 
@@ -64,6 +130,33 @@ def club_key(text: object) -> str:
 def pick(columns: list[str], options: list[str]) -> str | None:
     lower = {c.lower(): c for c in columns}
     return next((lower[o] for o in options if o in lower), None)
+
+
+def squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def find_detail_columns(columns: list[str]) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Map output column -> source column for numbers and text; list the missing groups."""
+    squashed = {squash(c): c for c in columns}
+
+    def find(options: list[str]) -> str | None:
+        return next((squashed[o] for o in options if o in squashed), None)
+
+    numbers: dict[str, str] = {}
+    for name, options in NUMBER_DETAILS.items():
+        if (source := find(options)) is not None:
+            numbers[name] = source
+    for group, items in ATTRIBUTES.items():
+        for label, options in items:
+            if (source := find(options)) is not None:
+                key = f"attr__{group.lower()}__{label.lower().replace(' ', '_')}"
+                numbers[key] = source
+    texts = {name: src for name, options in TEXT_DETAILS.items() if (src := find(options))}
+    missing = [
+        g for g in ATTRIBUTES if not any(k.startswith(f"attr__{g.lower()}__") for k in numbers)
+    ]
+    return numbers, texts, missing
 
 
 def unique_pairs(left: pd.DataFrame, right: pd.DataFrame, key: str) -> pd.DataFrame:
@@ -138,18 +231,23 @@ def build(raw_dir: Path, gold_dir: Path, fc_csv: Path, fc_date: str) -> Path:
     if not matches:
         raise SystemExit("No matches at all; check the FC file has names like players.csv.")
     link = pd.concat(matches, ignore_index=True)
-    out = link.merge(fc[["fc_row", *[c for c in rating_cols.values() if c]]], on="fc_row")
-    out = out.rename(columns={"tm_id": "player_id", **{v: k for k, v in rating_cols.items() if v}})
-    keep = ["player_id", "matched_by", *[k for k in rating_cols if k in out.columns]]
-    out = out[keep]
-    for k in rating_cols:
-        if k in out.columns:
-            out[k] = pd.to_numeric(out[k], errors="coerce").round().astype("Int64")
+    numbers, texts, missing_groups = find_detail_columns(cols)
+    sources = {c for c in rating_cols.values() if c} | set(numbers.values()) | set(texts.values())
+    merged = link.merge(fc[["fc_row", *sorted(sources)]], on="fc_row")
+    out = pd.DataFrame({"player_id": merged["tm_id"], "matched_by": merged["matched_by"]})
+    for key, source in {**{k: v for k, v in rating_cols.items() if v}, **numbers}.items():
+        out[key] = pd.to_numeric(merged[source], errors="coerce").round().astype("Int64")
+    for key, source in texts.items():
+        values = merged[source].astype("string").str.strip()
+        out[key] = values.mask(values == "")
     out = out.dropna(subset=["pace", "shooting", "passing", "dribbling", "defending", "physical"])
     gold_dir.mkdir(parents=True, exist_ok=True)
     path = gold_dir / "player_ratings.parquet"
     out.to_parquet(path, index=False)
 
+    print(f"detail columns kept: {len(numbers)} numeric, {len(texts)} text: {sorted(texts)}")
+    if missing_groups:
+        print(f"attribute groups not found in this file: {missing_groups}")
     print(f"matched {len(out):,} of {len(tm):,} Transfermarkt players ({len(out) / len(tm):.1%})")
     print(out["matched_by"].value_counts().to_string())
     pred_path = gold_dir / "predictions.parquet"

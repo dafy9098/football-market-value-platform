@@ -36,7 +36,9 @@ def build_player_profiles(raw_dir: Path, gold_dir: Path) -> tuple[Path, Path]:
     transfers = raw_dir / "transfers.csv"
     for required in (appearances, valuations):
         if not required.is_file():
-            raise FileNotFoundError(f"{required} not found; run data_pipeline/download_kaggle.py --extras")
+            raise FileNotFoundError(
+                f"{required} not found; run data_pipeline/download_kaggle.py --extras"
+            )
     gold_dir.mkdir(parents=True, exist_ok=True)
     seasons_out = gold_dir / "player_seasons.parquet"
     recent_out = gold_dir / "player_recent.parquet"
@@ -70,10 +72,14 @@ def build_player_profiles(raw_dir: Path, gold_dir: Path) -> tuple[Path, Path]:
 
         if clubs.is_file() and {"club_id", "name"} <= _columns(con, clubs):
             con.execute(
-                f"CREATE TABLE club AS SELECT club_id, name FROM read_csv_auto({_literal(str(clubs))})"
+                "CREATE TABLE club AS SELECT club_id, name "
+                f"FROM read_csv_auto({_literal(str(clubs))})"
             )
         else:
-            con.execute("CREATE TABLE club AS SELECT NULL::BIGINT AS club_id, NULL::VARCHAR AS name WHERE false")
+            con.execute(
+                "CREATE TABLE club AS SELECT NULL::BIGINT AS club_id, NULL::VARCHAR AS name "
+                "WHERE false"
+            )
 
         has_transfers = transfers.is_file() and {
             "player_id", "transfer_date", "to_club_id", "transfer_fee",
@@ -84,7 +90,8 @@ def build_player_profiles(raw_dir: Path, gold_dir: Path) -> tuple[Path, Path]:
                 CREATE TABLE fee AS
                 SELECT player_id, to_club_id AS club_id,
                        year(CAST(transfer_date AS DATE))
-                         - CASE WHEN month(CAST(transfer_date AS DATE)) < 7 THEN 1 ELSE 0 END AS season_start,
+                         - CASE WHEN month(CAST(transfer_date AS DATE)) < 7
+                                THEN 1 ELSE 0 END AS season_start,
                        max(transfer_fee) AS fee,
                        count(*) AS n
                 FROM read_csv_auto({_literal(str(transfers))})
@@ -113,7 +120,10 @@ def build_player_profiles(raw_dir: Path, gold_dir: Path) -> tuple[Path, Path]:
             """
             CREATE TABLE stint_value AS
             SELECT s.player_id, s.club_id, s.season_start,
-                   arg_min(v.value, abs(date_diff('day', v.date, make_date(s.season_start + 1, 6, 30)))) AS value
+                   arg_min(
+                       v.value,
+                       abs(date_diff('day', v.date, make_date(s.season_start + 1, 6, 30)))
+                   ) AS value
             FROM stint s JOIN val v ON v.player_id = s.player_id
             GROUP BY ALL
             """
@@ -148,23 +158,33 @@ def build_player_profiles(raw_dir: Path, gold_dir: Path) -> tuple[Path, Path]:
         con.execute(
             f"""
             COPY (
-                SELECT player_id, CAST(count(*) AS INTEGER) AS games, CAST(sum(minutes) AS INTEGER) AS minutes,
-                       CAST(sum(goals) AS INTEGER) AS goals, CAST(sum(assists) AS INTEGER) AS assists,
+                SELECT player_id,
+                       CAST(count(*) AS INTEGER) AS games,
+                       CAST(sum(minutes) AS INTEGER) AS minutes,
+                       CAST(sum(goals) AS INTEGER) AS goals,
+                       CAST(sum(assists) AS INTEGER) AS assists,
                        DATE {_literal(str(as_of))} AS as_of
                 FROM app
-                WHERE date > DATE {_literal(str(as_of))} - INTERVAL 365 DAY AND date <= DATE {_literal(str(as_of))}
+                WHERE date > DATE {_literal(str(as_of))} - INTERVAL 365 DAY
+                  AND date <= DATE {_literal(str(as_of))}
                 GROUP BY player_id
             ) TO {_literal(str(recent_out))} (FORMAT PARQUET)
             """
         )
-        n_seasons = con.execute(f"SELECT count(*) FROM read_parquet({_literal(str(seasons_out))})").fetchone()[0]
-        n_recent = con.execute(f"SELECT count(*) FROM read_parquet({_literal(str(recent_out))})").fetchone()[0]
+        n_seasons = con.execute(
+            f"SELECT count(*) FROM read_parquet({_literal(str(seasons_out))})"
+        ).fetchone()[0]
+        n_recent = con.execute(
+            f"SELECT count(*) FROM read_parquet({_literal(str(recent_out))})"
+        ).fetchone()[0]
     print(f"{seasons_out}: {n_seasons:,} rows, {recent_out}: {n_recent:,} players, as of {as_of}")
     return seasons_out, recent_out
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw"))
     parser.add_argument("--gold-dir", type=Path, default=Path("data/gold"))
     args = parser.parse_args()
