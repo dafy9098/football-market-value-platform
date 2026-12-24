@@ -15,9 +15,9 @@ import {
   excessPct,
   leagueName,
   pctLabel,
+  getProfile,
   tryJson,
   type PlayerDetail,
-  type PlayerProfile,
 } from "@/lib/api"
 import type { SP } from "@/lib/query"
 
@@ -38,9 +38,7 @@ export default async function Compare({
   const players = (
     await Promise.all(ids.map((id) => tryJson<PlayerDetail>(`/players/${id}`)))
   ).filter((p): p is PlayerDetail => p != null)
-  const profiles = await Promise.all(
-    players.map((p) => tryJson<PlayerProfile>(`/players/${p.id}/profile`))
-  )
+  const profiles = await Promise.all(players.map((p) => getProfile(p.id)))
   const sides: Side[] = players.map((player, i) => ({
     player,
     profile: profiles[i],

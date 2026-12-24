@@ -174,6 +174,30 @@ export async function tryJson<T>(path: string): Promise<T | null> {
   }
 }
 
+/**
+ * Player profile with every list present. The API and the dashboard deploy separately and
+ * responses are cached, so a profile can briefly arrive in an older shape.
+ */
+export async function getProfile(id: number): Promise<PlayerProfile | null> {
+  const raw = await tryJson<PlayerProfile>(`/players/${id}/profile`)
+  if (!raw) return null
+  const r = raw.ratings
+  return {
+    ...raw,
+    recent: raw.recent ?? null,
+    clubs: raw.clubs ?? [],
+    value_rank: raw.value_rank ?? null,
+    ratings: r
+      ? {
+          ...r,
+          positions: r.positions ?? [],
+          traits: r.traits ?? [],
+          attributes: r.attributes ?? [],
+        }
+      : null,
+  }
+}
+
 const LEAGUES: Record<string, string> = {
   BE1: "Belgian Pro League",
   DK1: "Danish Superliga",

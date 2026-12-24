@@ -121,6 +121,16 @@ class RecentForm(BaseModel):
     assists_per_90: float | None = Field(default=None, description="null under 450 minutes")
 
 
+class AttributeValue(BaseModel):
+    name: str
+    value: int
+
+
+class AttributeGroup(BaseModel):
+    group: str
+    items: list[AttributeValue]
+
+
 class FcRatings(BaseModel):
     pace: int
     shooting: int
@@ -130,6 +140,14 @@ class FcRatings(BaseModel):
     physical: int
     overall: int | None = None
     matched_by: str = Field(description="link rule: name+dob, name+club or name+age")
+    potential: int | None = None
+    skill_moves: int | None = Field(default=None, description="1 to 5 stars")
+    weak_foot: int | None = Field(default=None, description="1 to 5 stars")
+    preferred_foot: str | None = None
+    work_rate: str | None = None
+    positions: list[str] = Field(default_factory=list)
+    traits: list[str] = Field(default_factory=list)
+    attributes: list[AttributeGroup] = Field(default_factory=list)
 
 
 class ValueRank(BaseModel):

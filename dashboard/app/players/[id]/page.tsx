@@ -15,6 +15,7 @@ import {
   euroShort,
   excessPct,
   getJson,
+  getProfile,
   leagueName,
   pctLabel,
   peerGroupLabel,
@@ -22,7 +23,6 @@ import {
   type Insights,
   type Meta,
   type PlayerDetail,
-  type PlayerProfile,
 } from "@/lib/api"
 
 export default async function PlayerPage({
@@ -46,7 +46,7 @@ export default async function PlayerPage({
   const [insights, meta, profile] = await Promise.all([
     tryJson<Insights>("/insights"),
     tryJson<Meta>("/meta"),
-    tryJson<PlayerProfile>(`/players/${p.id}/profile`),
+    getProfile(p.id),
   ])
 
   const pct = excessPct(p.excess_growth)
@@ -55,7 +55,8 @@ export default async function PlayerPage({
     ? p.valuations[p.valuations.length - 1].date
     : null
   const asOf = new Date(meta?.data_as_of ?? lastDate ?? 0).getTime()
-  const band = insights?.age_curve[p.position] ?? insights?.age_curve.All ?? []
+  const band =
+    insights?.age_curve?.[p.position] ?? insights?.age_curve?.All ?? []
   const dots = p.valuations
     .filter(
       (_, i, a) =>
