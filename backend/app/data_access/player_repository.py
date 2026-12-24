@@ -3,11 +3,14 @@
 import json
 import math
 import os
+import re
 from pathlib import Path
 
 import duckdb
 
 from app.schemas import (
+    AttributeGroup,
+    AttributeValue,
     ClubSeason,
     FcRatings,
     Meta,
@@ -370,23 +373,61 @@ def read_metrics() -> Metrics:
         return Metrics.model_validate(json.load(metrics_file))
 
 
+def _split_list(value: object) -> list[str]:
+    if not isinstance(value, str):
+        return []
+    return [part.strip() for part in re.split(r"[,;|]", value) if part.strip()]
+
+
+def _optional_int(value: object) -> int | None:
+    return None if value is None or value != value else int(value)  # NaN != NaN
+
+
 def read_fc_ratings(player_id: int) -> FcRatings | None:
     """Optional table: a missing file or an unmatched player simply has no ratings."""
     path = _gold_dir() / "player_ratings.parquet"
     if not path.is_file():
         return None
     with duckdb.connect(":memory:") as connection:
-        row = connection.execute(
-            "SELECT pace, shooting, passing, dribbling, defending, physical, overall, matched_by "
-            "FROM read_parquet(?) WHERE player_id = ? LIMIT 1",
-            [str(path), player_id],
-        ).fetchone()
+        cursor = connection.execute(
+            "SELECT * FROM read_parquet(?) WHERE player_id = ? LIMIT 1", [str(path), player_id]
+        )
+        row = cursor.fetchone()
+        names = [column[0] for column in cursor.description]
     if row is None:
         return None
+    data = dict(zip(names, row, strict=True))
+    positions = _split_list(data.get("positions"))
+    groups: dict[str, list[AttributeValue]] = {}
+    for column, value in data.items():
+        if not column.startswith("attr__") or _optional_int(value) is None:
+            continue
+        _, group, label = column.split("__", 2)
+        groups.setdefault(group, []).append(
+            AttributeValue(name=label.replace("_", " ").title(), value=int(value))
+        )
+    attributes = [
+        AttributeGroup(group=group.title(), items=items)
+        for group, items in groups.items()
+        if group != "goalkeeping" or "GK" in positions
+    ]
     return FcRatings(
-        pace=row[0], shooting=row[1], passing=row[2], dribbling=row[3],
-        defending=row[4], physical=row[5],
-        overall=int(row[6]) if row[6] is not None else None, matched_by=row[7],
+        pace=data["pace"],
+        shooting=data["shooting"],
+        passing=data["passing"],
+        dribbling=data["dribbling"],
+        defending=data["defending"],
+        physical=data["physical"],
+        overall=_optional_int(data.get("overall")),
+        matched_by=data["matched_by"],
+        potential=_optional_int(data.get("potential")),
+        skill_moves=_optional_int(data.get("skill_moves")),
+        weak_foot=_optional_int(data.get("weak_foot")),
+        preferred_foot=data.get("preferred_foot") or None,
+        work_rate=data.get("work_rate") or None,
+        positions=positions,
+        traits=_split_list(data.get("traits")),
+        attributes=attributes,
     )
 
 

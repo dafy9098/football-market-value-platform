@@ -14,6 +14,13 @@ client = TestClient(app)
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _run_script(*args: str) -> None:
+    result = subprocess.run(
+        [sys.executable, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8"
+    )
+    assert result.returncode == 0, f"{args[0]} failed:\n{result.stderr[-1500:]}"
+
+
 def _make_raw(raw: Path) -> None:
     raw.mkdir()
     apps = []
@@ -48,10 +55,8 @@ def _build(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     _make_raw(raw)
     gold = Path(os.environ["FOOTBALL_GOLD_DIR"])
-    subprocess.run(
-        [sys.executable, "data_pipeline/build_player_profiles.py",
-         "--raw-dir", str(raw), "--gold-dir", str(gold)],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+    _run_script(
+        "data_pipeline/build_player_profiles.py", "--raw-dir", str(raw), "--gold-dir", str(gold)
     )
 
 
@@ -118,15 +123,49 @@ def test_build_fc_ratings_keeps_only_unambiguous_matches(tmp_path):
             "club_name": ["Real Madrid", "Leeds"],
             "age": [27, 25], "pace": [97, 70], "shooting": [90, 80], "passing": [80, 70],
             "dribbling": [92, 75], "defending": [36, 40], "physic": [78, 70], "overall": [91, 80],
+            "potential": [94, 80], "skill_moves": [5, 3], "weak_foot": [4, 3],
+            "preferred_foot": ["Right", "Left"], "work_rate": ["High/Low", "Medium/Medium"],
+            "player_positions": ["ST, LW", "CM"],
+            "player_traits": ["Speed Dribbler (AI), Finesse Shot", ""],
+            "attacking_finishing": [93, 70], "skill_dribbling": [92, 75],
+            "mentality_vision": [80, 70], "power_stamina": [88, 70],
+            "goalkeeping_diving": [8, 9],
         }
     ).to_csv(fc, index=False)
-    subprocess.run(
-        [sys.executable, "data_pipeline/build_fc_ratings.py", "--fc-csv", str(fc),
-         "--raw-dir", str(raw), "--gold-dir", str(gold)],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+    _run_script(
+        "data_pipeline/build_fc_ratings.py", "--fc-csv", str(fc),
+        "--raw-dir", str(raw), "--gold-dir", str(gold),
     )
     out = pd.read_parquet(gold / "player_ratings.parquet")
     assert out["player_id"].tolist() == [1]  # the two Rodrigos are ambiguous, so unmatched
+    row = out.iloc[0]
+    assert row["potential"] == 94 and row["skill_moves"] == 5
+    assert row["preferred_foot"] == "Right" and row["attr__attacking__finishing"] == 93
+    assert "attr__skill__dribbling" in out.columns
+
+
+def test_profile_shows_play_style_and_attribute_groups(tmp_path):
+    _build(tmp_path)
+    live = Path(os.environ["FOOTBALL_GOLD_DIR"])
+    pd.DataFrame(
+        {
+            "player_id": [1], "matched_by": ["name+dob"], "pace": [90], "shooting": [80],
+            "passing": [70], "dribbling": [85], "defending": [40], "physical": [75],
+            "overall": [84], "potential": [90], "skill_moves": [4], "weak_foot": [3],
+            "preferred_foot": ["Left"], "work_rate": ["High/Medium"],
+            "positions": ["ST, CF"], "traits": ["Finesse Shot, Power Header"],
+            "attr__attacking__finishing": [91], "attr__mentality__vision": [70],
+            "attr__goalkeeping__diving": [9],
+        }
+    ).to_parquet(live / "player_ratings.parquet", index=False)
+    ratings = client.get("/players/1/profile").json()["ratings"]
+    assert ratings["potential"] == 90 and ratings["skill_moves"] == 4
+    assert ratings["positions"] == ["ST", "CF"]
+    assert ratings["traits"] == ["Finesse Shot", "Power Header"]
+    groups = {g["group"]: g["items"] for g in ratings["attributes"]}
+    assert groups["Attacking"] == [{"name": "Finishing", "value": 91}]
+    assert groups["Mentality"][0]["name"] == "Vision"
+    assert "Goalkeeping" not in groups  # shown for goalkeepers only
 
 
 def test_profile_value_rank_within_the_peer_group(tmp_path):
