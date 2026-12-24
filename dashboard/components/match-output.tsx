@@ -3,7 +3,13 @@ import type { RecentForm } from "@/lib/api"
 
 const rate = (v: number | null) => (v == null ? "—" : v.toFixed(2))
 
-export function MatchOutput({ recent }: { recent: RecentForm | null }) {
+export function MatchOutput({
+  recent,
+  wide = false,
+}: {
+  recent: RecentForm | null
+  wide?: boolean
+}) {
   const tiles: [string, string][] = recent
     ? [
         ["Goals Per 90", rate(recent.goals_per_90)],
@@ -13,7 +19,11 @@ export function MatchOutput({ recent }: { recent: RecentForm | null }) {
       ]
     : []
   return (
-    <section className="rounded-[20px] bg-tile p-3">
+    <section
+      className={
+        wide ? "rounded-[20px] bg-panel" : "rounded-[20px] bg-tile p-3"
+      }
+    >
       <div className="flex flex-col gap-2.5 rounded-[14px] bg-panel px-5 py-[18px]">
         <div className="flex items-center gap-2.5">
           <h2 className="display text-[30px]">Match Output</h2>
@@ -29,7 +39,9 @@ export function MatchOutput({ recent }: { recent: RecentForm | null }) {
           </Help>
         </div>
         {recent ? (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div
+            className={`grid grid-cols-2 gap-2.5 ${wide ? "sm:grid-cols-4" : ""}`}
+          >
             {tiles.map(([k, v]) => (
               <div key={k} className="rounded-[12px] bg-tile px-3.5 py-3">
                 <div className="text-[13px] text-muted">{k}</div>

@@ -6,9 +6,23 @@ function feeLabel(c: ClubSeason) {
   return c.fee_note ?? "—"
 }
 
-export function ClubHistory({ clubs }: { clubs: ClubSeason[] }) {
+/** Match records with a club id that is not in the club list, mostly national teams. */
+const clubLabel = (name: string) =>
+  /^Club \d+$/.test(name) ? "National or unlisted team" : name
+
+export function ClubHistory({
+  clubs,
+  wide = false,
+}: {
+  clubs: ClubSeason[]
+  wide?: boolean
+}) {
   return (
-    <section className="rounded-[20px] bg-tile p-3">
+    <section
+      className={
+        wide ? "rounded-[20px] bg-panel" : "rounded-[20px] bg-tile p-3"
+      }
+    >
       <div className="flex flex-col gap-2.5 rounded-[14px] bg-panel px-5 py-[18px]">
         <div className="flex items-center gap-2.5">
           <h2 className="display text-[30px]">Club History</h2>
@@ -51,7 +65,9 @@ export function ClubHistory({ clubs }: { clubs: ClubSeason[] }) {
                     className="border-t border-[#efefec]"
                   >
                     <td className="py-2 pr-2 whitespace-nowrap">{c.season}</td>
-                    <td className="py-2 pr-2 font-semibold">{c.club}</td>
+                    <td className="py-2 pr-2 font-semibold">
+                      {clubLabel(c.club)}
+                    </td>
                     <td className="py-2 pr-2 text-right whitespace-nowrap">
                       {c.value_eur != null ? euroShort(c.value_eur) : "—"}
                     </td>
