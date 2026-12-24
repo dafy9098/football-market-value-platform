@@ -5,18 +5,17 @@ GitHub repo. Deploy the API first; the dashboard needs its URL.
 
 ## What ships
 
-`backend/deploy_data/` holds the small files the API reads (about 6 MB): Gold
-`players`, `valuations`, `predictions`, and the trained model. They come from
-the CC0 Kaggle dataset `davidcariboo/player-scores`. The API uses
-`<repo>/data` when it exists (local work) and falls back to
-`backend/deploy_data` when it does not (deployed bundle).
+`backend/deploy_data/` holds the small files the API reads (about 8 MB). The API uses
+`<repo>/data` when it exists (local work) and falls back to `backend/deploy_data` when it
+does not (deployed bundle).
 
-Refresh after retraining:
+After rebuilding the data, copy these from `data/gold/` to `backend/deploy_data/gold/`,
+then commit and push:
 
-    python data_pipeline/build_gold.py
-    python data_pipeline/score_players.py
-    copy data/gold/{players,valuations,predictions}.parquet -> backend/deploy_data/gold/
-    copy data/models/{hist_gradient_boosting.joblib,metrics.json} -> backend/deploy_data/models/
+- `players.parquet`, `valuations.parquet`, `predictions.parquet`
+- `insights.json`
+- `player_seasons.parquet`, `player_recent.parquet`
+- `player_ratings.parquet` (optional)
 
 The model is pickled with scikit-learn 1.8; `requirements.txt` pins
 `scikit-learn>=1.8,<1.9`. Do not loosen it.
