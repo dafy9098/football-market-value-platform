@@ -33,6 +33,22 @@ players grew 21.5% more than their peers, against 20.0% for a simple momentum ru
 Full tables: [`docs/model-comparison`](./docs/model-comparison) (squared error) and
 [`docs/model-comparison-mae`](./docs/model-comparison-mae) (absolute error, deployed).
 
+### Spark MLlib cross-check
+
+Mean skill over the 7 walk-forward years, squared-error loss, 6 basic features, Spark in
+local mode on one laptop
+([`spark_results.csv`](./docs/model-comparison/spark_results.csv)):
+
+| Model | Spark MLlib | scikit-learn |
+|---|---|---|
+| Linear (Spark) / Ridge (scikit-learn) | -3.9% | -3.9% |
+| Random forest | -0.7% | -2.5% |
+| Gradient boosting | -1.5% | -1.3% |
+
+The tree settings differ between the two libraries, so the random forest gap does not show
+that Spark is more accurate. The deployed model stays in scikit-learn because the data fits
+on one machine.
+
 ## Known limits
 
 - The final test was seen while choosing the model, so +8.1% may be slightly optimistic.
@@ -77,8 +93,8 @@ python data_pipeline\download_kaggle.py --fc26
 python data_pipeline\build_fc_ratings.py --fc-csv data\raw\fc26\<file>.csv
 ```
 
-To repeat the model comparison (slow), run `evaluate_models.py`. `spark_mllib_eval.py` is an optional Spark MLlib counterpart; it
-needs Java 17 and its results are not part of this repository.
+To repeat the model comparison (slow), run `evaluate_models.py`. `spark_mllib_eval.py` runs
+three Spark MLlib models on the same folds; it needs Java 17 and `pip install pyspark`.
 
 Everything under `data\` is ignored by Git. To update the live site, copy the finished
 Gold files to `backend\deploy_data\gold\`; see [docs/DEPLOY.md](./docs/DEPLOY.md).
